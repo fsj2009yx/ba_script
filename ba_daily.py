@@ -31,6 +31,17 @@ import win32process
 WIDTH, HEIGHT = 1280, 720
 ROOT = Path(__file__).resolve().parent
 WINDOW_NAMES = ("ブルーアーカイブ", "Blue Archive", "蔚蓝档案")
+VIRTUAL_KEYS = {"Enter": win32con.VK_RETURN, "F": ord("F"), "Esc": win32con.VK_ESCAPE}
+KEY_HINTS = {"Enter": "enter_hint", "F": "f_hint"}
+HOME_STATES = ("home", "companion_prompt", "companion")
+CAMPAIGN_PARENTS = {
+    "bounty_list": "bounty",
+    "bounty": "campaign",
+    "arena": "campaign",
+    "event_quests": "campaign",
+    "defense_list": "commission",
+    "commission": "campaign",
+}
 USER32 = ctypes.windll.user32
 KERNEL32 = ctypes.windll.kernel32
 KERNEL32.CreateMutexW.restype = ctypes.c_void_p
@@ -126,14 +137,15 @@ class Client:
         self.last = Frame(pixels, bounds)
         return self.last
 
-    def enter(self, frame):
+    def key(self, frame, key):
         if self.bounds() != frame.bounds:
             raise Stop("检测后游戏窗口位置或大小发生变化。")
-        USER32.keybd_event(win32con.VK_RETURN, 0, 0, 0)
+        virtual_key = VIRTUAL_KEYS[key]
+        USER32.keybd_event(virtual_key, 0, 0, 0)
         try:
             time.sleep(0.065)
         finally:
-            USER32.keybd_event(win32con.VK_RETURN, 0, win32con.KEYEVENTF_KEYUP, 0)
+            USER32.keybd_event(virtual_key, 0, win32con.KEYEVENTF_KEYUP, 0)
 
     def scroll(self, frame, point, ticks):
         if self.bounds() != frame.bounds:
@@ -199,7 +211,8 @@ class UI:
         if score < 0.83:
             return None
         candidate = area[y:y + height, x:x + width]
-        if cv2.absdiff(candidate, anchor.image).mean() > (40 if name == "reward" else 17):
+        color_tolerance = {"reward": 40, "enter_hint": 28, "f_hint": 28}.get(name, 17)
+        if cv2.absdiff(candidate, anchor.image).mean() > color_tolerance:
             return None
         return (box[0] + x + width // 2, box[1] + y + height // 2)
 
@@ -240,39 +253,48 @@ class UI:
         self.client.click(frame, point)
         time.sleep(pause)
 
-    def accept(self, frame, anchor, point, pause=0.38):
+    def accept(self, frame, anchor, point, pause=0.38, *, key="Enter"):
         if not self.has(frame, anchor):
             raise Stop(f"确认前无法识别按钮 {anchor}")
         x, y = point
-        key = "enter_hint"
-        if key in self.anchors and self.locate(frame, key, (
+        hint = KEY_HINTS[key]
+        if self.locate(frame, hint, (
             max(0, x - 42), max(0, y - 4), min(WIDTH, x + 42), min(HEIGHT, y + 56)
         )):
-            LOG.info("%s → Enter", anchor)
-            self.client.enter(frame)
-            time.sleep(pause)
+            self.key(frame, anchor, key, pause=pause)
         else:
             self.press(frame, anchor, point, pause=pause)
 
-    def confirm(self, name, point, timeout=12, pause=0.38):
+    def key(self, frame, anchor, key, pause=0.38):
+        if not self.has(frame, anchor):
+            raise Stop(f"发送 {key} 前无法确认界面 {anchor}")
+        LOG.info("%s → %s", anchor, key)
+        self.client.key(frame, key)
+        time.sleep(pause)
+
+    def confirm(self, name, point, timeout=12, pause=0.38, *, key="Enter"):
         _, frame = self.wait(name, timeout=timeout)
-        self.accept(frame, name, point, pause=pause)
+        self.accept(frame, name, point, pause=pause, key=key)
 
     def click(self, name, point=None, timeout=12, pause=0.32):
         _, frame = self.wait(name, timeout=timeout)
         self.press(frame, name, point, pause=pause)
 
-    def travel(self, origin, point, destination):
-        """只在仍确认停留于原页面时重试导航点击。"""
-        for _ in range(3):
-            self.click(origin, point, pause=0.65)
+    def travel(self, origin, point, *destinations, back=False):
+        """返回优先用 Esc，只有画面还停在原处时才改用点击。"""
+        for attempt in range(3):
+            _, frame = self.wait(origin)
+            if back and attempt == 0:
+                self.key(frame, origin, "Esc")
+            else:
+                self.press(frame, origin, point, pause=0.65)
             try:
-                return self.wait(destination, timeout=4)[1]
+                return self.wait(*destinations, timeout=4)[1]
             except Stop:
                 frame = self.client.frame()
                 if not self.has(frame, origin):
-                    return self.wait(destination, timeout=18)[1]
-        raise Stop(f"导航未生效 {origin} → {destination}。")
+                    return self.wait(*destinations, timeout=18)[1]
+        raise Stop(f"导航未生效 {origin} → {' / '.join(destinations)}。")
 
     def start(self, link, point=None, destination=None):
         if point:
@@ -283,19 +305,23 @@ class UI:
 
     def home(self):
         for _ in range(4):
-            state, frame = self.wait("home", "companion_prompt", "companion", timeout=25)
+            state, frame = self.wait(*HOME_STATES, timeout=25)
             if state == "home":
                 return frame
             if state == "companion_prompt":
-                self.press(frame, state, (641, 546))
+                self.accept(frame, state, (641, 546))
             else:
                 if self.has(frame, "companion_claim"):
-                    self.press(frame, "companion_claim")
+                    self.accept(frame, "companion_claim", (1164, 622))
                 self.click("companion", (1237, 23), pause=1.1)
         raise Stop("返回大厅时重复进入同行实习。")
 
     def lobby(self, state):
-        self.click(state, (1237, 23))
+        while state in CAMPAIGN_PARENTS:
+            parent = CAMPAIGN_PARENTS[state]
+            self.travel(state, (56, 36), parent, back=True)
+            state = parent
+        self.travel(state, (56, 36), *HOME_STATES, back=True)
         return self.home()
 
     def read(self, frame, box, confidence=0.78):
@@ -380,7 +406,7 @@ def cafe_candidates(frame):
 def cafe_room(ui):
     state, frame = ui.wait("cafe_visitors_ready", "cafe", timeout=20)
     if state == "cafe_visitors_ready":
-        ui.press(frame, state)
+        ui.accept(frame, state, (641, 457))
         return ui.wait("cafe", timeout=15)[1]
     return frame
 
@@ -407,9 +433,9 @@ def cafe(ui, args):
     ui.press(frame, "cafe", (1180, 655))
     _, frame = ui.wait("cafe_income")
     if ui.has(frame, "cafe_claim"):
-        ui.press(frame, "cafe_claim")
+        ui.accept(frame, "cafe_claim", (640, 528))
         ui.wait("cafe_income", timeout=18)
-    ui.click("cafe_income", (982, 148))
+    ui.travel("cafe_income", (982, 148), "cafe", back=True)
     cafe_bond(ui)
     ui.click("cafe", (132, 103), pause=1.1)
     cafe_room(ui)
@@ -430,7 +456,7 @@ def schedule(ui, args):
         if remaining == 0:
             break
         ui.click("schedule", (890, 185 + 106 * location))
-        ui.click("schedule_map", (1165, 666))
+        ui.confirm("schedule_map", (1165, 666))
         for x, y in SCHEDULE_ROOMS:
             if remaining == 0:
                 break
@@ -441,7 +467,7 @@ def schedule(ui, args):
             ui.press(frame, "schedule_all", (x, y))
             _, frame = ui.wait("schedule_room")
             if not ui.has(frame, "schedule_run"):
-                ui.press(frame, "schedule_room", (964, 115))
+                ui.travel("schedule_room", (964, 115), "schedule_all", back=True)
                 continue
             ui.accept(frame, "schedule_run", (639, 549))
             ui.confirm("schedule_result", (641, 556), timeout=20, pause=0.65)
@@ -450,8 +476,8 @@ def schedule(ui, args):
             if tickets != remaining - 1:
                 raise Stop(f"日程券变化异常 {remaining} → {tickets}")
             remaining = tickets
-        ui.click("schedule_all", (1138, 100))
-        ui.click("schedule_map", (55, 35))
+        ui.travel("schedule_all", (1138, 100), "schedule_map", back=True)
+        ui.travel("schedule_map", (55, 35), "schedule", back=True)
     if remaining:
         raise Stop(f"可操作日程用尽，剩余 {remaining} 张日程券。")
     LOG.info("日程券清零。")
@@ -484,9 +510,29 @@ def highest_starred(ui, frame, list_state):
 
 
 def sweep_amount(ui, frame):
-    if ui.has(frame, "sweep_zero"):
-        return 0
-    return ui.number(frame, (908, 279, 963, 324))
+    left, top, right, bottom = 904, 284, 966, 318
+    label = crop(frame.pixels, (left, top, right, bottom))
+    foreground = cv2.inRange(label, (180, 180, 180), (255, 255, 255))
+    x, _, width, _ = cv2.boundingRect(foreground)
+    if not width:
+        raise Stop("扫荡次数栏尚未显示数字。")
+    return ui.number(frame, (left + max(0, x - 8), top, min(right, left + x + width + 8), bottom))
+
+
+def wait_sweep_amount(ui, detail, expected, timeout=4):
+    deadline = time.monotonic() + timeout
+    observed = "未读到"
+    while time.monotonic() < deadline:
+        frame = ui.client.frame()
+        if ui.has(frame, detail):
+            try:
+                observed = sweep_amount(ui, frame)
+            except Stop as error:
+                observed = str(error)
+            if observed == expected:
+                return
+        time.sleep(0.16)
+    raise Stop(f"扫荡次数未更新到 {expected}，最后读到 {observed}。")
 
 
 def finish_sweep(ui, detail):
@@ -522,7 +568,7 @@ def submit_sweep(ui, frame, amount, resource, cost):
 
 
 def confirm_sweep(ui, detail, amount, resource, cost):
-    ui.click("sweep_start")
+    ui.confirm("sweep_start", (934, 404), key="F")
     _, frame = ui.wait("sweep_confirm")
     submit_sweep(ui, frame, amount, resource, cost)
     return finish_sweep(ui, detail)
@@ -545,12 +591,10 @@ def bounty(ui, args):
     _, frame = ui.wait("bounty_detail")
     if tickets > 1:
         ui.press(frame, "bounty_detail", (1083, 302))
-        _, frame = ui.wait("bounty_detail")
-    if sweep_amount(ui, frame) != tickets:
-        raise Stop(f"悬赏通缉扫荡数与 {tickets} 张共享票券不符。")
+    wait_sweep_amount(ui, "bounty_detail", tickets)
+    LOG.info("已核对悬赏扫荡次数 %d。", tickets)
     confirm_sweep(ui, "bounty_detail", tickets, "悬赏通缉挑战券", tickets)
-    ui.click("bounty_detail", (1128, 141))
-    _, frame = ui.wait("bounty_list")
+    frame = ui.travel("bounty_detail", (1128, 141), "bounty_list", back=True)
     remaining, _ = ui.ratio(frame, (279, 182, 324, 209))
     if remaining != 0:
         raise Stop(f"悬赏券剩余 {remaining} 张。")
@@ -598,7 +642,7 @@ def arena(ui, args):
             changes += 1
             if changes > 6:
                 raise Stop("竞技场对手排名连续变化。")
-            ui.press(frame, state, (640, 505))
+            ui.accept(frame, state, (640, 505))
             continue
         ui.accept(frame, state, (644, 529 if state == "arena_win" else 463))
         _, frame = ui.wait("arena", timeout=18)
@@ -727,7 +771,7 @@ def allocate_ap(ui, args, state, detail, mode, requested=0, cap=None, below=None
         total += amount
         if remaining - args.reserve_ap < cost:
             break
-    ui.click(detail, (1128, 140))
+    ui.travel(detail, (1128, 140), state, back=True)
     LOG.info("%s第 %02d 关合计扫荡 %d 次。", mode, stage, total)
     return stage, total
 
@@ -801,7 +845,7 @@ def daily(ui, args):
     yellow = cv2.inRange(cv2.cvtColor(button_area, cv2.COLOR_BGR2HSV),
                          (15, 100, 170), (38, 255, 255))
     if np.mean(yellow > 0) > 0.38 and ui.read(frame, (945, 651, 1007, 683)) == "领取":
-        ui.press(frame, "daily", (976, 667))
+        ui.accept(frame, "daily", (976, 667))
         deadline = time.monotonic() + 16
         while time.monotonic() < deadline:
             _, frame = ui.wait("daily", timeout=12)
@@ -816,7 +860,7 @@ def daily(ui, args):
     milestone = ui.read(frame, (945, 651, 1007, 683))
     LOG.info("工作任务一键领取 %d 轮。每日进度 %s，里程碑 %s。",
              claimed, progress or "未读到", milestone or "未读到")
-    ui.click("daily", (56, 36))
+    ui.lobby("daily")
     _, ap, _ = wait_ap(ui, "home", AP_HOME)
     LOG.info("工作任务奖励领取后剩余 %d 行动点。", ap)
 
