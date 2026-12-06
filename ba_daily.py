@@ -2,8 +2,9 @@
 
 在游戏大厅启动。--dry-run 检查界面和执行顺序，--only 用于选跑模块。
 签到、邮件、咖啡厅先处理资源入账，日程与两类挑战分别清票。
-行动点先扫荡活动，最高三星关卡用完预算后尝试低消耗的活动关卡。
-剩余预算用于最高三星据点防御。工作任务的领取放在最后。
+活动倒数三关各扫荡四次，剩余行动点用于最高三星据点防御。
+扫荡用 F 打开确认，Enter 确认与结算，Esc 返回，活动详情可用左方向键切关。
+工作任务的领取放在最后。
 界面模板和匹配区域位于同目录的 ba_ui.npz。
 """
 
@@ -31,7 +32,10 @@ import win32process
 WIDTH, HEIGHT = 1280, 720
 ROOT = Path(__file__).resolve().parent
 WINDOW_NAMES = ("ブルーアーカイブ", "Blue Archive", "蔚蓝档案")
-VIRTUAL_KEYS = {"Enter": win32con.VK_RETURN, "F": ord("F"), "Esc": win32con.VK_ESCAPE}
+VIRTUAL_KEYS = {
+    "Enter": win32con.VK_RETURN, "F": ord("F"), "Esc": win32con.VK_ESCAPE,
+    "Left": win32con.VK_LEFT,
+}
 KEY_HINTS = {"Enter": "enter_hint", "F": "f_hint"}
 HOME_STATES = ("home", "companion_prompt", "companion")
 CAMPAIGN_PARENTS = {
@@ -313,7 +317,7 @@ class UI:
             else:
                 if self.has(frame, "companion_claim"):
                     self.accept(frame, "companion_claim", (1164, 622))
-                self.click("companion", (1237, 23), pause=1.1)
+                self.travel("companion", (1237, 23), "home", "companion_prompt", back=True)
         raise Stop("返回大厅时重复进入同行实习。")
 
     def lobby(self, state):
@@ -539,14 +543,23 @@ def finish_sweep(ui, detail):
     deadline = time.monotonic() + 90
     observed = False
     next_input = 0
+    previous = None
+    repeats = 0
     while time.monotonic() < deadline:
         frame = ui.client.frame()
         if observed and ui.has(frame, detail):
             return frame
         if time.monotonic() >= next_input:
-            for state in ("sweep_done", "sweep_done_first", "sweep_skip"):
+            for state in ("sweep_dimmed", "sweep_done", "sweep_done_first", "sweep_skip"):
                 if ui.has(frame, state):
-                    ui.accept(frame, state, ui.anchors[state].center, pause=0.15)
+                    repeats = repeats + 1 if state == previous else 0
+                    previous = state
+                    if state == "sweep_dimmed":
+                        ui.key(frame, state, "Esc", pause=0.15)
+                    elif repeats < 2:
+                        ui.key(frame, state, "Enter", pause=0.15)
+                    else:
+                        ui.accept(frame, state, ui.anchors[state].center, pause=0.15)
                     observed = True
                     next_input = time.monotonic() + 0.7
                     break
@@ -658,6 +671,9 @@ def arena(ui, args):
 
 AP_HEADER = (508, 8, 603, 38)
 AP_HOME = (532, 22, 612, 49)
+DETAIL_STAGE_NUMBER = (141, 196, 188, 235)
+EVENT_STAGE_COUNT = 3
+EVENT_SWEEPS_PER_STAGE = 4
 
 
 def wait_ap(ui, state, box=AP_HEADER, timeout=22):
@@ -675,21 +691,58 @@ def wait_ap(ui, state, box=AP_HEADER, timeout=22):
     raise Stop(f"行动点读数在界面稳定后仍无法识别。{last_error}")
 
 
-def choose_stage(ui, state, mode, requested=0, below=None):
+def choose_stage(ui, state, requested=0):
     _, frame = ui.wait(state)
-    if below is None:
-        ui.client.scroll(frame, (984, 469), -18)
+    ui.client.scroll(frame, (984, 469), -18)
     for _ in range(8):
         _, frame = ui.wait(state)
-        rows = starred_rows(ui, frame, event=mode == "活动")
         choices = [
-            row for row in rows
-            if (not requested or row[0] == requested) and (below is None or row[0] < below)
+            row for row in starred_rows(ui, frame, event=state == "event_quests")
+            if not requested or row[0] == requested
         ]
         if choices:
             return max(choices), frame
         ui.client.scroll(frame, (984, 469), 3)
     return None, frame
+
+
+def event_tail(ui):
+    _, frame = ui.wait("event_quests")
+    previous = ()
+    for _ in range(4):
+        ui.client.scroll(frame, (984, 469), -18)
+        _, frame = ui.wait("event_quests")
+        column = crop(frame.pixels, (707, 145, 756, 682))
+        enlarged = cv2.resize(column, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
+        labels, _ = ui.ocr(enlarged, use_det=True, use_cls=False)
+        rows = sorted(
+            (quad[0][1], int(label.strip()))
+            for quad, label, score in (labels or [])
+            if score >= 0.8 and re.fullmatch(r"\d{1,2}", label.strip())
+        )
+        tail = tuple(stage for _, stage in rows[-EVENT_STAGE_COUNT:])
+        if tail == previous and len(tail) == EVENT_STAGE_COUNT and all(
+            after == before + 1 for before, after in zip(tail, tail[1:])
+        ):
+            return tuple(reversed(tail)), frame
+        previous = tail
+    raise Stop(f"未能核对活动倒数 {EVENT_STAGE_COUNT} 关，最后识别到 {previous}。")
+
+
+def wait_stage(ui, detail, target):
+    deadline = time.monotonic() + 5
+    actual = "未读到"
+    while time.monotonic() < deadline:
+        frame = ui.client.frame()
+        if ui.has(frame, detail):
+            try:
+                actual = ui.number(frame, DETAIL_STAGE_NUMBER)
+            except Stop:
+                pass
+            if actual == target:
+                return
+        time.sleep(0.18)
+    raise Stop(f"关卡未切换到第 {target:02d} 关，最后读到 {actual}。")
 
 
 def projected_cost(ui, frame, available):
@@ -717,27 +770,14 @@ def set_sweeps(ui, detail, count, available_count):
         raise Stop(f"最大扫荡次数异常 {current}，可用 {count}。")
     if current > count:
         ui.press(frame, detail, (791, 302))
-        _, frame = ui.wait(detail)
-        current = sweep_amount(ui, frame)
+        wait_sweep_amount(ui, detail, 1)
+        current = 1
     for _ in range(max(0, count - current)):
         _, frame = ui.wait(detail)
         ui.press(frame, detail, (1015, 301), pause=0.13)
 
 
-def allocate_ap(ui, args, state, detail, mode, requested=0, cap=None, below=None):
-    choice, frame = choose_stage(ui, state, mode, requested, below)
-    if not choice:
-        if below is not None:
-            return None, 0
-        wanted = f"指定的 {requested:02d} 号" if requested else ""
-        raise Stop(f"{mode}列表未能确认{wanted}三星可扫荡关卡。")
-    stage, point = choice
-    LOG.info("%s选择第 %02d 关。", mode, stage)
-    ui.press(frame, state, point)
-    _, frame = ui.wait(detail)
-    actual = ui.number(frame, (141, 196, 188, 235))
-    if actual != stage:
-        raise Stop(f"{mode}进入了第 {actual:02d} 关，预期第 {stage:02d} 关。")
+def sweep_ap_stage(ui, args, detail, mode, stage, cap=None):
     total = 0
     while cap is None or total < cap:
         frame, ap, limit = wait_ap(ui, detail)
@@ -749,9 +789,8 @@ def allocate_ap(ui, args, state, detail, mode, requested=0, cap=None, below=None
             ui.wait("sweep_start", timeout=6)
         if count != 1:
             ui.press(frame, detail, (791, 302))
-            _, frame = ui.wait(detail)
-            if sweep_amount(ui, frame) != 1:
-                raise Stop("未能确认单次扫荡的体力用量。")
+            wait_sweep_amount(ui, detail, 1)
+            frame, ap, limit = wait_ap(ui, detail)
         cost = projected_cost(ui, frame, ap)
         available_count = max(0, (ap - args.reserve_ap) // cost)
         selected = available_count if cap is None else min(available_count, cap - total)
@@ -771,10 +810,8 @@ def allocate_ap(ui, args, state, detail, mode, requested=0, cap=None, below=None
         total += amount
         if remaining - args.reserve_ap < cost:
             break
-    ui.travel(detail, (1128, 140), state, back=True)
     LOG.info("%s第 %02d 关合计扫荡 %d 次。", mode, stage, total)
-    return stage, total
-
+    return total
 
 def claim_rewards(ui, page, button, point):
     claimed = 0
@@ -806,16 +843,60 @@ def event(ui, args):
         return
     ui.travel("event_badge", (105, 168), "event")
     ui.travel("event", (942, 109), "event_quests")
-    stage, total = allocate_ap(ui, args, "event_quests", "event_detail", "活动",
-                               requested=args.event_stage, cap=args.event_cap)
-    while not args.event_stage and stage is not None and stage > 1:
-        _, ap, _ = wait_ap(ui, "event_quests")
-        remaining_cap = None if args.event_cap is None else args.event_cap - total
-        if ap <= args.reserve_ap or remaining_cap == 0:
+    if args.event_stage:
+        selected, frame = choose_stage(ui, "event_quests", args.event_stage)
+        if selected is None:
+            raise Stop(f"未确认活动第 {args.event_stage:02d} 关可扫荡。")
+        stage, point = selected
+        targets = (stage,)
+        starred = {stage: point}
+    else:
+        targets, frame = event_tail(ui)
+        starred = dict(starred_rows(ui, frame, event=True))
+    LOG.info("活动扫荡计划 %s，各最多 %d 次。",
+             " → ".join(f"{stage:02d}" for stage in targets), EVENT_SWEEPS_PER_STAGE)
+
+    current = None
+    total = 0
+    for stage in targets:
+        runs = EVENT_SWEEPS_PER_STAGE
+        if args.event_cap is not None:
+            runs = min(runs, args.event_cap - total)
+        if runs <= 0:
             break
-        stage, runs = allocate_ap(ui, args, "event_quests", "event_detail", "活动",
-                                  cap=remaining_cap, below=stage)
-        total += runs
+        if stage not in starred:
+            LOG.warning("活动第 %02d 关未确认达到三星，跳过该关。", stage)
+            continue
+        switched = False
+        if current == stage + 1:
+            _, frame = ui.wait("event_detail")
+            ui.key(frame, "event_detail", "Left")
+            try:
+                wait_stage(ui, "event_detail", stage)
+            except Stop:
+                _, frame = ui.wait("event_detail")
+                if ui.number(frame, DETAIL_STAGE_NUMBER) != current:
+                    raise
+            else:
+                switched = True
+        if not switched:
+            point = starred[stage]
+            if current is not None:
+                ui.travel("event_detail", (1128, 140), "event_quests", back=True)
+                selected, frame = choose_stage(ui, "event_quests", stage)
+                if selected is None:
+                    raise Stop(f"无法重新定位活动第 {stage:02d} 关。")
+                _, point = selected
+            ui.press(frame, "event_quests", point)
+            wait_stage(ui, "event_detail", stage)
+        current = stage
+        swept = sweep_ap_stage(ui, args, "event_detail", "活动", stage, cap=runs)
+        total += swept
+        if swept != runs:
+            LOG.warning("活动第 %02d 关完成 %d/%d 次。", stage, swept, runs)
+
+    if current is not None:
+        ui.travel("event_detail", (1128, 140), "event_quests", back=True)
     LOG.info("活动合计扫荡 %d 次。", total)
     ui.lobby("event_quests")
 
@@ -828,7 +909,15 @@ def defense(ui, args):
         return
     ui.start((1190, 643), (722, 509), "commission")
     ui.travel("commission", (929, 205), "defense_list")
-    allocate_ap(ui, args, "defense_list", "defense_detail", "据点防御")
+    selected, frame = choose_stage(ui, "defense_list")
+    if selected is None:
+        raise Stop("未找到三星可扫荡的据点防御关卡。")
+    stage, point = selected
+    LOG.info("据点防御选择最高三星第 %02d 关。", stage)
+    ui.press(frame, "defense_list", point)
+    wait_stage(ui, "defense_detail", stage)
+    sweep_ap_stage(ui, args, "defense_detail", "据点防御", stage)
+    ui.travel("defense_detail", (1128, 140), "defense_list", back=True)
     ui.lobby("defense_list")
 
 
@@ -889,14 +978,14 @@ def bounded_int(minimum, maximum):
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(
-        description="蔚蓝档案 Windows 客户端日常。优先用行动点扫荡活动，余量再扫荡据点防御，最后领取工作任务。",
+        description="蔚蓝档案 Windows 客户端日常。活动倒数三关各扫荡四次，其余体力用于最高三星据点防御。",
     )
     parser.add_argument("--only", nargs="+", choices=[key for key, _, _ in STEPS],
                         help="只执行所列模块，仍按日常顺序运行")
     parser.add_argument("--event-stage", type=bounded_int(0, 99), default=0,
-                        help="活动关卡编号，0 表示自动选最高三星关卡")
+                        help="单独扫荡指定活动关卡，0 表示选择活动倒数三关")
     parser.add_argument("--event-cap", type=bounded_int(0, 99),
-                        help="活动扫荡上限，默认使用所有可用行动点")
+                        help="额外限制活动总扫荡次数，默认每关最多 4 次")
     parser.add_argument("--reserve-ap", type=bounded_int(0, 999), default=0,
                         help="预留行动点，默认 0")
     parser.add_argument("--bounty-area", type=bounded_int(1, 5), default=1,
@@ -923,9 +1012,11 @@ def main(argv=None):
     steps = [step for step in STEPS if args.only is None or step[0] in args.only]
     LOG.info("操作拓扑 %s", " → ".join(label for _, label, _ in steps))
     if any(key in ("event", "defense") for key, _, _ in steps):
-        LOG.info("行动点优先级 活动 → 据点防御。预留 %d，活动关卡 %s，活动次数上限 %s。",
-                 args.reserve_ap, args.event_stage or "自动",
-                 args.event_cap if args.event_cap is not None else "不限")
+        LOG.info("行动点分配 活动%s各最多 %d 次 → 最高三星据点防御。预留 %d，活动总次数上限 %s。",
+                 f"第 {args.event_stage:02d} 关" if args.event_stage else "倒数三关",
+                 EVENT_SWEEPS_PER_STAGE, args.reserve_ap,
+                 args.event_cap if args.event_cap is not None else
+                 EVENT_SWEEPS_PER_STAGE * (1 if args.event_stage else EVENT_STAGE_COUNT))
     mutex = KERNEL32.CreateMutexW(None, False, "Local\\BlueArchiveDailyScript")
     if not mutex:
         LOG.error("无法创建运行锁。")
