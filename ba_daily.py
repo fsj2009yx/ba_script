@@ -37,6 +37,12 @@ VIRTUAL_KEYS = {
     "Left": win32con.VK_LEFT,
 }
 KEY_HINTS = {"Enter": "enter_hint", "F": "f_hint"}
+FOCUS_RECOVERY_SECONDS = 60
+ARENA_RESULT_BUTTONS = {
+    "arena_result": (644, 463),
+    "arena_win": (644, 529),
+    "arena_record": (642, 542),
+}
 HOME_STATES = ("home", "companion_prompt", "companion")
 CAMPAIGN_PARENTS = {
     "bounty_list": "bounty",
@@ -55,6 +61,14 @@ LOG = logging.getLogger("BA")
 
 class Stop(RuntimeError):
     """界面异常或读数不确定时停止。"""
+
+
+class FocusLost(Stop):
+    """游戏不在前台，当前截图或输入已失效。"""
+
+
+class ScreenTimeout(Stop):
+    """前台画面持续未进入预期状态。"""
 
 
 @dataclass(frozen=True)
@@ -76,7 +90,7 @@ class Anchor:
 
 
 class Client:
-    def __init__(self, title=None):
+    def __init__(self, title=None, *, focus_timeout=FOCUS_RECOVERY_SECONDS):
         try:
             ctypes.windll.shcore.SetProcessDpiAwareness(2)
         except OSError:
@@ -101,6 +115,21 @@ class Client:
         self.handle = windows[0]
         self.pid = win32process.GetWindowThreadProcessId(self.handle)[1]
         self.last = None
+        self.focus_timeout = focus_timeout
+        self.paused_seconds = 0.0
+
+    def active_time(self):
+        return time.monotonic() - self.paused_seconds
+
+    def wait_for_foreground(self, timeout):
+        deadline = time.monotonic() + timeout
+        while win32gui.GetForegroundWindow() != self.handle:
+            if not win32gui.IsWindow(self.handle):
+                raise Stop("游戏窗口已关闭。")
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.2)
+        return True
 
     def focus(self, allow_switch=True):
         if allow_switch and win32gui.GetForegroundWindow() != self.handle:
@@ -115,16 +144,22 @@ class Client:
         if not allow_switch:
             raise Stop("请把游戏窗口放在前台后运行检查。")
         LOG.info("请在 12 秒内切换到游戏窗口。")
-        deadline = time.monotonic() + 12
-        while time.monotonic() < deadline:
-            if win32gui.GetForegroundWindow() == self.handle:
-                return
-            time.sleep(0.2)
-        raise Stop("游戏窗口未取得前台焦点。")
+        if not self.wait_for_foreground(12):
+            raise Stop("游戏窗口未取得前台焦点。")
+
+    def recover_focus(self):
+        if not self.focus_timeout:
+            raise FocusLost("游戏窗口失去前台焦点。")
+        started = time.monotonic()
+        LOG.warning("游戏失去焦点，已暂停输入。请在 %d 秒内切回游戏。", self.focus_timeout)
+        if not self.wait_for_foreground(self.focus_timeout):
+            raise Stop("等待游戏重新获得焦点超时。")
+        self.paused_seconds += time.monotonic() - started
+        LOG.info("游戏已回到前台，重新识别当前界面。")
 
     def bounds(self):
         if win32gui.GetForegroundWindow() != self.handle:
-            raise Stop("游戏窗口失去前台焦点。")
+            raise FocusLost("游戏窗口失去前台焦点。")
         _, _, width, height = win32gui.GetClientRect(self.handle)
         if width < 960 or abs(width / max(1, height) - 16 / 9) > 0.04:
             raise Stop(f"需要至少 960 像素宽的 16:9 游戏画面，当前为 {width}×{height}。")
@@ -132,14 +167,22 @@ class Client:
         return left, top, left + width, top + height
 
     def frame(self):
-        bounds = self.bounds()
-        screenshot = ImageGrab.grab(bbox=bounds, all_screens=True)
-        pixels = cv2.cvtColor(
-            np.asarray(screenshot.resize((WIDTH, HEIGHT), Image.Resampling.LANCZOS)),
-            cv2.COLOR_RGB2BGR,
-        )
-        self.last = Frame(pixels, bounds)
-        return self.last
+        for _ in range(3):
+            try:
+                bounds = self.bounds()
+                screenshot = ImageGrab.grab(bbox=bounds, all_screens=True)
+                if self.bounds() != bounds:
+                    continue
+            except FocusLost:
+                self.recover_focus()
+                continue
+            pixels = cv2.cvtColor(
+                np.asarray(screenshot.resize((WIDTH, HEIGHT), Image.Resampling.LANCZOS)),
+                cv2.COLOR_RGB2BGR,
+            )
+            self.last = Frame(pixels, bounds)
+            return self.last
+        raise Stop("焦点或窗口位置持续变化，无法取得稳定截图。")
 
     def key(self, frame, key):
         if self.bounds() != frame.bounds:
@@ -194,6 +237,7 @@ class UI:
         "reward": (640, 633),
         "bond_up": (640, 380),
         "location_up": (640, 632),
+        "arena_record": ARENA_RESULT_BUTTONS["arena_record"],
     }
 
     def __init__(self, client):
@@ -230,13 +274,13 @@ class UI:
         )) is not None
 
     def wait(self, *states, timeout=12, dismiss=True, settle=0.38):
-        deadline = time.monotonic() + timeout
+        deadline = self.client.active_time() + timeout
         last_state = None
         since = 0
-        while time.monotonic() < deadline:
+        while self.client.active_time() < deadline:
             frame = self.client.frame()
             state = next((name for name in states if self.has(frame, name)), None)
-            now = time.monotonic()
+            now = self.client.active_time()
             if state != last_state:
                 last_state, since = state, now
             if state and now - since >= settle:
@@ -244,10 +288,13 @@ class UI:
             if state is None and dismiss:
                 for overlay, point in self.overlays.items():
                     if self.has(frame, overlay):
-                        self.press(frame, overlay, point, pause=0.65)
+                        if overlay == "arena_record":
+                            self.accept(frame, overlay, point, pause=0.65)
+                        else:
+                            self.press(frame, overlay, point, pause=0.65)
                         break
             time.sleep(0.18)
-        raise Stop(f"等待界面超时 {' / '.join(states)}")
+        raise ScreenTimeout(f"等待界面超时 {' / '.join(states)}")
 
     def press(self, frame, anchor, point=None, pause=0.32):
         if not self.has(frame, anchor):
@@ -294,7 +341,7 @@ class UI:
                 self.press(frame, origin, point, pause=0.65)
             try:
                 return self.wait(*destinations, timeout=4)[1]
-            except Stop:
+            except ScreenTimeout:
                 frame = self.client.frame()
                 if not self.has(frame, origin):
                     return self.wait(*destinations, timeout=18)[1]
@@ -524,9 +571,9 @@ def sweep_amount(ui, frame):
 
 
 def wait_sweep_amount(ui, detail, expected, timeout=4):
-    deadline = time.monotonic() + timeout
+    deadline = ui.client.active_time() + timeout
     observed = "未读到"
-    while time.monotonic() < deadline:
+    while ui.client.active_time() < deadline:
         frame = ui.client.frame()
         if ui.has(frame, detail):
             try:
@@ -540,16 +587,16 @@ def wait_sweep_amount(ui, detail, expected, timeout=4):
 
 
 def finish_sweep(ui, detail):
-    deadline = time.monotonic() + 90
+    deadline = ui.client.active_time() + 90
     observed = False
     next_input = 0
     previous = None
     repeats = 0
-    while time.monotonic() < deadline:
+    while ui.client.active_time() < deadline:
         frame = ui.client.frame()
         if observed and ui.has(frame, detail):
             return frame
-        if time.monotonic() >= next_input:
+        if ui.client.active_time() >= next_input:
             for state in ("sweep_dimmed", "sweep_done", "sweep_done_first", "sweep_skip"):
                 if ui.has(frame, state):
                     repeats = repeats + 1 if state == previous else 0
@@ -561,7 +608,7 @@ def finish_sweep(ui, detail):
                     else:
                         ui.accept(frame, state, ui.anchors[state].center, pause=0.15)
                     observed = True
-                    next_input = time.monotonic() + 0.7
+                    next_input = ui.client.active_time() + 0.7
                     break
             else:
                 if ui.has(frame, "sweep_title"):
@@ -577,7 +624,7 @@ def submit_sweep(ui, frame, amount, resource, cost):
     if not checked or tuple(map(int, checked.groups())) != (cost, amount):
         raise Stop(f"扫荡确认内容与预期不一致 {line!r}，预期 {resource} {cost}、{amount} 次。")
     ui.accept(frame, "sweep_confirm", (765, 503))
-    LOG.info("扫荡资源已确认 %s ×%d，%d 次。", resource, cost, amount)
+    LOG.info("已提交扫荡，等待结算。%s ×%d，%d 次。", resource, cost, amount)
 
 
 def confirm_sweep(ui, detail, amount, resource, cost):
@@ -616,8 +663,8 @@ def bounty(ui, args):
 
 
 def arena_ready(ui):
-    deadline = time.monotonic() + 55
-    while time.monotonic() < deadline:
+    deadline = ui.client.active_time() + 55
+    while ui.client.active_time() < deadline:
         _, frame = ui.wait("arena", timeout=15)
         if ui.has(frame, "arena_ready"):
             return frame
@@ -650,14 +697,14 @@ def arena(ui, args):
             ui.press(frame, "arena_skip_label", (1126, 604))
             ui.wait("arena_skip")
         ui.confirm("arena_sortie", (1168, 670))
-        state, frame = ui.wait("arena_result", "arena_win", "arena_changed", timeout=40)
+        state, frame = ui.wait(*ARENA_RESULT_BUTTONS, "arena_changed", timeout=40)
         if state == "arena_changed":
             changes += 1
             if changes > 6:
                 raise Stop("竞技场对手排名连续变化。")
             ui.accept(frame, state, (640, 505))
             continue
-        ui.accept(frame, state, (644, 529 if state == "arena_win" else 463))
+        ui.accept(frame, state, ARENA_RESULT_BUTTONS[state])
         _, frame = ui.wait("arena", timeout=18)
         remaining, _ = ui.ratio(frame, (151, 476, 194, 501))
         if remaining != tickets - 1:
@@ -677,9 +724,9 @@ EVENT_SWEEPS_PER_STAGE = 4
 
 
 def wait_ap(ui, state, box=AP_HEADER, timeout=22):
-    deadline = time.monotonic() + timeout
+    deadline = ui.client.active_time() + timeout
     last_error = ""
-    while time.monotonic() < deadline:
+    while ui.client.active_time() < deadline:
         _, frame = ui.wait(state, timeout=5, settle=0)
         try:
             amount, limit = ui.ratio(frame, box)
@@ -730,9 +777,9 @@ def event_tail(ui):
 
 
 def wait_stage(ui, detail, target):
-    deadline = time.monotonic() + 5
+    deadline = ui.client.active_time() + 5
     actual = "未读到"
-    while time.monotonic() < deadline:
+    while ui.client.active_time() < deadline:
         frame = ui.client.frame()
         if ui.has(frame, detail):
             try:
@@ -742,7 +789,7 @@ def wait_stage(ui, detail, target):
             if actual == target:
                 return
         time.sleep(0.18)
-    raise Stop(f"关卡未切换到第 {target:02d} 关，最后读到 {actual}。")
+    raise ScreenTimeout(f"关卡未切换到第 {target:02d} 关，最后读到 {actual}。")
 
 
 def projected_cost(ui, frame, available):
@@ -835,7 +882,7 @@ def event(ui, args):
     ui.travel("home", (1190, 643), "campaign")
     try:
         ui.wait("event_badge", timeout=9)
-    except Stop:
+    except ScreenTimeout:
         if event_hint:
             raise Stop("大厅显示活动进行中，业务区的活动入口未能识别。")
         LOG.info("业务区未找到进行中的限时活动。")
@@ -873,7 +920,7 @@ def event(ui, args):
             ui.key(frame, "event_detail", "Left")
             try:
                 wait_stage(ui, "event_detail", stage)
-            except Stop:
+            except ScreenTimeout:
                 _, frame = ui.wait("event_detail")
                 if ui.number(frame, DETAIL_STAGE_NUMBER) != current:
                     raise
@@ -935,8 +982,8 @@ def daily(ui, args):
                          (15, 100, 170), (38, 255, 255))
     if np.mean(yellow > 0) > 0.38 and ui.read(frame, (945, 651, 1007, 683)) == "领取":
         ui.accept(frame, "daily", (976, 667))
-        deadline = time.monotonic() + 16
-        while time.monotonic() < deadline:
+        deadline = ui.client.active_time() + 16
+        while ui.client.active_time() < deadline:
             _, frame = ui.wait("daily", timeout=12)
             if ui.read(frame, (945, 651, 1007, 683)) == "完成":
                 LOG.info("每日进度奖励显示完成。")
@@ -1026,7 +1073,7 @@ def main(argv=None):
     try:
         if already_running:
             raise Stop("已有一份日常脚本正在运行。")
-        client = Client(args.window)
+        client = Client(args.window, focus_timeout=0 if args.dry_run else FOCUS_RECOVERY_SECONDS)
         client.focus(allow_switch=not args.dry_run)
         ui = UI(client)
         if args.dry_run:
