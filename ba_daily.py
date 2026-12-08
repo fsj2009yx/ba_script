@@ -37,6 +37,7 @@ VIRTUAL_KEYS = {
     "Left": win32con.VK_LEFT,
 }
 KEY_HINTS = {"Enter": "enter_hint", "F": "f_hint"}
+EVENT_COUNTDOWN_BOX = (22, 92, 183, 125)
 FOCUS_RECOVERY_SECONDS = 60
 ARENA_RESULT_BUTTONS = {
     "arena_result": (644, 463),
@@ -265,6 +266,10 @@ class UI:
         return (box[0] + x + width // 2, box[1] + y + height // 2)
 
     def has(self, frame, name):
+        if name == "event_badge":
+            return self.has(frame, "campaign") and self.read(
+                frame, EVENT_COUNTDOWN_BOX
+            ).startswith("距离结束还剩")
         anchor = self.anchors[name]
         height, width = anchor.image.shape[:2]
         x, y = anchor.x, anchor.y
