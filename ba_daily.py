@@ -2,7 +2,7 @@
 
 在游戏大厅启动。--dry-run 检查界面和执行顺序，--only 用于选跑模块。
 签到、邮件、咖啡厅先处理资源入账，日程与两类挑战分别清票。
-行动点优先扫荡活动倒数三关，按关卡号从小到大分配约 1:1:2，余量用于最高三星据点防御。
+启动时选择活动倒数三关各扫荡四次，或按 1:1:2 优先分配体力，余量用于最高三星据点防御。
 扫荡用 F 打开确认，Enter 确认与结算，Esc 返回，活动详情可用左方向键切关。
 工作任务的领取放在最后。
 界面模板和匹配区域位于同目录的 ba_ui.npz。
@@ -53,7 +53,7 @@ CAMPAIGN_PARENTS = {
     "defense_list": "commission",
     "commission": "campaign",
 }
-USER32 = ctypes.windll.user32
+USER32 = ctypes.WinDLL("user32", use_last_error=True)
 KERNEL32 = ctypes.windll.kernel32
 KERNEL32.CreateMutexW.restype = ctypes.c_void_p
 KERNEL32.CloseHandle.argtypes = [ctypes.c_void_p]
@@ -195,32 +195,35 @@ class Client:
         finally:
             USER32.keybd_event(virtual_key, 0, win32con.KEYEVENTF_KEYUP, 0)
 
-    def scroll(self, frame, point, ticks):
-        if self.bounds() != frame.bounds:
-            raise Stop("检测后游戏窗口位置或大小发生变化。")
-        left, top, right, bottom = frame.bounds
-        x, y = point
-        if not USER32.SetCursorPos(left + round(x * (right - left) / WIDTH),
-                                   top + round(y * (bottom - top) / HEIGHT)):
-            raise Stop("无法移动到游戏列表。")
-        LOG.info("列表 → 滚轮 (%d, %d)，%+d 格", x, y, ticks)
-        USER32.mouse_event(win32con.MOUSEEVENTF_WHEEL, 0, 0, ctypes.c_uint32(ticks * 120), 0)
-        time.sleep(0.55)
-
-    def click(self, frame, point):
-        if self.bounds() != frame.bounds:
-            raise Stop("检测后游戏窗口位置或大小发生变化。")
+    def move_cursor(self, frame, point):
         x, y = point
         if not (0 <= x < WIDTH and 0 <= y < HEIGHT):
             raise Stop(f"坐标越界 {point}")
         left, top, right, bottom = frame.bounds
         physical = (left + round(x * (right - left) / WIDTH),
                     top + round(y * (bottom - top) / HEIGHT))
-        window = win32gui.WindowFromPoint(physical)
-        if not window or win32process.GetWindowThreadProcessId(window)[1] != self.pid:
-            raise Stop("点击位置被其他窗口遮挡。")
-        if not USER32.SetCursorPos(*physical):
-            raise Stop("无法移动到游戏按钮。")
+        for delay in (0, 0.15, 0.35):
+            time.sleep(delay)
+            if self.bounds() != frame.bounds:
+                raise Stop("检测后游戏窗口位置或大小发生变化。")
+            window = win32gui.WindowFromPoint(physical)
+            if not window or win32process.GetWindowThreadProcessId(window)[1] != self.pid:
+                raise Stop("操作位置被其他窗口遮挡。")
+            ctypes.set_last_error(0)
+            if USER32.SetCursorPos(*physical):
+                return
+            error = ctypes.get_last_error()
+            LOG.warning("Windows 暂未移动鼠标到 (%d, %d)，错误码 %d。", *physical, error)
+        raise Stop(f"无法移动到游戏位置 {point}，Windows 错误码 {error}。")
+
+    def scroll(self, frame, point, ticks):
+        self.move_cursor(frame, point)
+        LOG.info("列表 → 滚轮 (%d, %d)，%+d 格", *point, ticks)
+        USER32.mouse_event(win32con.MOUSEEVENTF_WHEEL, 0, 0, ctypes.c_uint32(ticks * 120), 0)
+        time.sleep(0.55)
+
+    def click(self, frame, point):
+        self.move_cursor(frame, point)
         USER32.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
         try:
             time.sleep(0.065)
@@ -559,8 +562,8 @@ def schedule(ui, args):
 
 
 
-def starred_rows(ui, frame, event=False):
-    left, right = (695, 771) if event else (681, 758)
+def starred_rows(ui, frame):
+    left, right = 681, 758
     rows = []
     bottom = 686
     while bottom > 165:
@@ -744,6 +747,11 @@ AP_HOME = (532, 22, 612, 49)
 DETAIL_STAGE_NUMBER = (141, 196, 188, 235)
 EVENT_STAGE_COUNT = 3
 EVENT_SWEEP_WEIGHTS = (2, 1, 1)  # 从最后一关倒排
+EVENT_SWEEPS_PER_STAGE = 4
+AP_STRATEGIES = {
+    "1": "活动倒数三关各扫荡 4 次，剩余体力打据点防御",
+    "2": "体力优先供活动倒数三关，按关卡号从小到大约 1:1:2，余量打据点防御",
+}
 
 
 def wait_ap(ui, state, box=AP_HEADER, timeout=22):
@@ -766,38 +774,56 @@ def choose_stage(ui, state, requested=0):
     ui.client.scroll(frame, (984, 469), -18)
     for _ in range(8):
         _, frame = ui.wait(state)
-        choices = [
-            row for row in starred_rows(ui, frame, event=state == "event_quests")
-            if not requested or row[0] == requested
-        ]
+        rows = (starred_event_rows(ui, frame, read_event_rows(ui, frame))
+                if state == "event_quests" else starred_rows(ui, frame))
+        choices = [row for row in rows if not requested or row[0] == requested]
         if choices:
             return max(choices), frame
         ui.client.scroll(frame, (984, 469), 3)
     return None, frame
 
 
+def read_event_rows(ui, frame):
+    left, top, right, bottom = (707, 145, 756, 682)
+    column = crop(frame.pixels, (left, top, right, bottom))
+    enlarged = cv2.resize(column, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
+    labels, _ = ui.ocr(enlarged, use_det=True, use_cls=False)
+    return sorted(
+        (top + round(max(point[1] for point in quad) / 3), int(label.strip()))
+        for quad, label, score in (labels or [])
+        if score >= 0.8 and re.fullmatch(r"\d{1,2}", label.strip())
+    )
+
+
+def starred_event_rows(ui, frame, rows):
+    found = []
+    for number_bottom, stage in rows:
+        box = (695, number_bottom - 2, 771, min(686, number_bottom + 32))
+        if ui.locate(frame, "three_stars", box):
+            found.append((stage, (1124, number_bottom)))
+    return found
+
+
 def event_tail(ui):
     _, frame = ui.wait("event_quests")
     previous = ()
+    previous_stars = set()
     for _ in range(4):
         ui.client.scroll(frame, (984, 469), -18)
         _, frame = ui.wait("event_quests")
-        column = crop(frame.pixels, (707, 145, 756, 682))
-        enlarged = cv2.resize(column, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
-        labels, _ = ui.ocr(enlarged, use_det=True, use_cls=False)
-        rows = sorted(
-            (quad[0][1], int(label.strip()))
-            for quad, label, score in (labels or [])
-            if score >= 0.8 and re.fullmatch(r"\d{1,2}", label.strip())
-        )
-        tail = tuple(stage for _, stage in rows[-EVENT_STAGE_COUNT:])
+        rows = read_event_rows(ui, frame)[-EVENT_STAGE_COUNT:]
+        tail = tuple(stage for _, stage in rows)
+        stars = {stage for stage, _ in starred_event_rows(ui, frame, rows)}
         if tail == previous and len(tail) == EVENT_STAGE_COUNT and all(
             after == before + 1 for before, after in zip(tail, tail[1:])
         ):
-            return tuple(reversed(tail)), frame
-        previous = tail
+            # Reuse the stage labels, including when the stars were clearer in the prior frame.
+            confirmed = stars | previous_stars
+            return tuple(reversed(tail)), {
+                stage: (1124, number_bottom) for number_bottom, stage in rows if stage in confirmed
+            }
+        previous, previous_stars = tail, stars
     raise Stop(f"未能核对活动倒数 {EVENT_STAGE_COUNT} 关，最后识别到 {previous}。")
-
 
 def wait_stage(ui, detail, target):
     deadline = ui.client.active_time() + 5
@@ -962,17 +988,22 @@ def event(ui, args):
         targets = (stage,)
         starred = {stage: point}
     else:
-        targets, frame = event_tail(ui)
-        starred = dict(starred_rows(ui, frame, event=True))
+        targets, starred = event_tail(ui)
     eligible = {}
     for stage, weight in zip(targets, (1,) if args.event_stage else EVENT_SWEEP_WEIGHTS):
         if stage in starred:
             eligible[stage] = weight
         else:
             LOG.warning("活动第 %02d 关未确认达到三星，跳过该关。", stage)
-    LOG.info("活动扫荡权重 %s。", "，".join(
-        f"第 {stage:02d} 关 ×{weight}" for stage, weight in reversed(eligible.items())
-    ) or "无可扫荡关卡")
+    weighted = args.ap_strategy == "2"
+    if weighted:
+        LOG.info("活动扫荡权重 %s。", "，".join(
+            f"第 {stage:02d} 关 ×{weight}" for stage, weight in reversed(eligible.items())
+        ) or "无可扫荡关卡")
+    else:
+        LOG.info("活动扫荡计划 %s，各最多 %d 次。",
+                 " → ".join(f"{stage:02d}" for stage in eligible) or "无可扫荡关卡",
+                 EVENT_SWEEPS_PER_STAGE)
 
     current = None
     total = 0
@@ -982,12 +1013,14 @@ def event(ui, args):
         cap = None if args.event_cap is None else args.event_cap - total
         if cap == 0:
             break
+        if not weighted:
+            cap = EVENT_SWEEPS_PER_STAGE if cap is None else min(cap, EVENT_SWEEPS_PER_STAGE)
         open_event_stage(ui, stage, current, starred[stage])
         current = stage
         swept, cost = sweep_ap_stage(ui, args, "event_detail", "活动", stage, cap=cap,
-                                     weights=weights[index:])
+                                     weights=weights[index:] if weighted else ())
         total += swept
-        if cost is not None:
+        if weighted and cost is not None:
             costs[stage] = cost
 
     if costs:
@@ -1089,14 +1122,16 @@ def bounded_int(minimum, maximum):
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(
-        description="蔚蓝档案 Windows 客户端日常。优先按 1:1:2 分配体力给活动倒数三关，余量用于最高三星据点防御。",
+        description="蔚蓝档案 Windows 客户端日常。启动时选择活动和据点防御的体力分配策略。",
     )
     parser.add_argument("--only", nargs="+", choices=[key for key, _, _ in STEPS],
                         help="只执行所列模块，仍按日常顺序运行")
+    parser.add_argument("--ap-strategy", choices=tuple(AP_STRATEGIES),
+                        help="预选体力策略，1 为各 4 次，2 为活动优先按比例分配")
     parser.add_argument("--event-stage", type=bounded_int(0, 99), default=0,
                         help="单独扫荡指定活动关卡，0 表示选择活动倒数三关")
     parser.add_argument("--event-cap", type=bounded_int(0, 99),
-                        help="限制活动总扫荡次数，默认优先使用全部可用体力")
+                        help="限制活动总扫荡次数，默认按所选体力策略执行")
     parser.add_argument("--reserve-ap", type=bounded_int(0, 999), default=0,
                         help="预留行动点，默认 0")
     parser.add_argument("--bounty-area", type=bounded_int(1, 5), default=1,
@@ -1107,6 +1142,23 @@ def parse_args(argv=None):
     parser.add_argument("--dry-run", action="store_true", help="只验证大厅和显示执行顺序，不发送输入")
     parser.add_argument("--log-dir", type=Path, default=ROOT / "logs", help="保存执行记录和失败截图的目录")
     return parser.parse_args(argv)
+
+
+def select_ap_strategy(args, steps):
+    if args.ap_strategy is not None:
+        return args.ap_strategy
+    if args.dry_run or args.event_cap == 0 or all(key != "event" for key, _, _ in steps):
+        return "1"
+    for key, text in AP_STRATEGIES.items():
+        print(f"{key}. {text}")
+    while True:
+        try:
+            selected = input("请选择体力分配策略（1 / 2）：").strip()
+        except EOFError as error:
+            raise Stop("未读取到策略编号。可通过 --ap-strategy 1 或 2 指定。") from error
+        if selected in AP_STRATEGIES:
+            return selected
+        print("请输入 1 或 2。")
 
 
 def main(argv=None):
@@ -1122,10 +1174,6 @@ def main(argv=None):
     )
     steps = [step for step in STEPS if args.only is None or step[0] in args.only]
     LOG.info("操作拓扑 %s", " → ".join(label for _, label, _ in steps))
-    if any(key in ("event", "defense") for key, _, _ in steps):
-        LOG.info("行动点分配 活动%s → 最高三星据点防御。预留 %d，活动总次数上限 %s。",
-                 f"第 {args.event_stage:02d} 关" if args.event_stage else "倒数三关（从小到大约 1:1:2）",
-                 args.reserve_ap, args.event_cap if args.event_cap is not None else "不限")
     mutex = KERNEL32.CreateMutexW(None, False, "Local\\BlueArchiveDailyScript")
     if not mutex:
         LOG.error("无法创建运行锁。")
@@ -1135,6 +1183,11 @@ def main(argv=None):
     try:
         if already_running:
             raise Stop("已有一份日常脚本正在运行。")
+        args.ap_strategy = select_ap_strategy(args, steps)
+        if any(key == "event" for key, _, _ in steps):
+            LOG.info("体力策略 %s。%s。预留 %d，活动总次数上限 %s。",
+                     args.ap_strategy, AP_STRATEGIES[args.ap_strategy], args.reserve_ap,
+                     args.event_cap if args.event_cap is not None else "不限")
         client = Client(args.window, focus_timeout=0 if args.dry_run else FOCUS_RECOVERY_SECONDS)
         client.focus(allow_switch=not args.dry_run)
         ui = UI(client)
