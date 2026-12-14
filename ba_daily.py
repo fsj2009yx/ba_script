@@ -746,7 +746,7 @@ AP_HEADER = (508, 8, 603, 38)
 AP_HOME = (532, 22, 612, 49)
 DETAIL_STAGE_NUMBER = (141, 196, 188, 235)
 EVENT_STAGE_COUNT = 3
-EVENT_SWEEP_WEIGHTS = (2, 1, 1)  # 从最后一关倒排
+EVENT_WEIGHTED_STAGES = {12: 2, 11: 1, 10: 1}
 EVENT_SWEEPS_PER_STAGE = 4
 AP_STRATEGIES = {
     "1": "活动倒数三关各扫荡 4 次，剩余体力打据点防御",
@@ -774,7 +774,7 @@ def choose_stage(ui, state, requested=0):
     ui.client.scroll(frame, (984, 469), -18)
     for _ in range(8):
         _, frame = ui.wait(state)
-        rows = (starred_event_rows(ui, frame, read_event_rows(ui, frame))
+        rows = ([(stage, (1124, y)) for y, stage in read_event_rows(ui, frame)]
                 if state == "event_quests" else starred_rows(ui, frame))
         choices = [row for row in rows if not requested or row[0] == requested]
         if choices:
@@ -795,35 +795,28 @@ def read_event_rows(ui, frame):
     )
 
 
-def starred_event_rows(ui, frame, rows):
-    found = []
-    for number_bottom, stage in rows:
-        box = (695, number_bottom - 2, 771, min(686, number_bottom + 32))
-        if ui.locate(frame, "three_stars", box):
-            found.append((stage, (1124, number_bottom)))
-    return found
-
-
 def event_tail(ui):
     _, frame = ui.wait("event_quests")
     previous = ()
-    previous_stars = set()
     for _ in range(4):
         ui.client.scroll(frame, (984, 469), -18)
         _, frame = ui.wait("event_quests")
         rows = read_event_rows(ui, frame)[-EVENT_STAGE_COUNT:]
         tail = tuple(stage for _, stage in rows)
-        stars = {stage for stage, _ in starred_event_rows(ui, frame, rows)}
         if tail == previous and len(tail) == EVENT_STAGE_COUNT and all(
             after == before + 1 for before, after in zip(tail, tail[1:])
         ):
-            # Reuse the stage labels, including when the stars were clearer in the prior frame.
-            confirmed = stars | previous_stars
-            return tuple(reversed(tail)), {
-                stage: (1124, number_bottom) for number_bottom, stage in rows if stage in confirmed
-            }
-        previous, previous_stars = tail, stars
+            return tuple(reversed(tail)), {stage: (1124, y) for y, stage in rows}
+        previous = tail
     raise Stop(f"未能核对活动倒数 {EVENT_STAGE_COUNT} 关，最后识别到 {previous}。")
+
+
+def event_detail_stars(frame):
+    # Each mission objective has a gold star when completed, even below the AP cost.
+    strip = cv2.cvtColor(crop(frame.pixels, (153, 352, 178, 447)), cv2.COLOR_BGR2HSV)
+    gold = cv2.inRange(strip, (14, 90, 145), (38, 255, 255))
+    return sum(cv2.countNonZero(gold[y:y + 29]) >= 55 for y in (0, 33, 66))
+
 
 def wait_stage(ui, detail, target):
     deadline = ui.client.active_time() + 5
@@ -980,22 +973,42 @@ def event(ui, args):
         return
     ui.travel("event_badge", (105, 168), "event")
     ui.travel("event", (942, 109), "event_quests")
+    weighted = args.ap_strategy == "2"
     if args.event_stage:
-        selected, frame = choose_stage(ui, "event_quests", args.event_stage)
+        selected, _ = choose_stage(ui, "event_quests", args.event_stage)
         if selected is None:
-            raise Stop(f"未确认活动第 {args.event_stage:02d} 关可扫荡。")
+            raise Stop(f"未定位到活动第 {args.event_stage:02d} 关。")
         stage, point = selected
         targets = (stage,)
-        starred = {stage: point}
+        points = {stage: point}
     else:
-        targets, starred = event_tail(ui)
+        targets, points = event_tail(ui)
+        if weighted and targets != tuple(EVENT_WEIGHTED_STAGES):
+            raise Stop(f"策略 2 需要确认活动第 10、11、12 关，当前识别到 {tuple(reversed(targets))}。")
+
     eligible = {}
-    for stage, weight in zip(targets, (1,) if args.event_stage else EVENT_SWEEP_WEIGHTS):
-        if stage in starred:
-            eligible[stage] = weight
+    current = None
+    for stage in targets:
+        try:
+            open_event_stage(ui, stage, current, points[stage])
+        except ScreenTimeout:
+            if weighted or args.event_stage:
+                raise
+            state, frame = ui.wait("event_detail", "event_quests", timeout=5)
+            current = ui.number(frame, DETAIL_STAGE_NUMBER) if state == "event_detail" else None
+            if current != stage:
+                LOG.warning("活动第 %02d 关无法进入详情，跳过该关。", stage)
+                continue
+        current = stage
+        _, frame = ui.wait("event_detail")
+        stars = event_detail_stars(frame)
+        LOG.info("活动第 %02d 关详情确认 %d/3 星。", stage, stars)
+        if stars == 3:
+            eligible[stage] = EVENT_WEIGHTED_STAGES[stage] if weighted and not args.event_stage else 1
+        elif weighted or args.event_stage:
+            raise Stop(f"活动第 {stage:02d} 关未确认三星，尚未提交活动扫荡。")
         else:
             LOG.warning("活动第 %02d 关未确认达到三星，跳过该关。", stage)
-    weighted = args.ap_strategy == "2"
     if weighted:
         LOG.info("活动扫荡权重 %s。", "，".join(
             f"第 {stage:02d} 关 ×{weight}" for stage, weight in reversed(eligible.items())
@@ -1005,7 +1018,6 @@ def event(ui, args):
                  " → ".join(f"{stage:02d}" for stage in eligible) or "无可扫荡关卡",
                  EVENT_SWEEPS_PER_STAGE)
 
-    current = None
     total = 0
     costs = {}
     weights = tuple(eligible.values())
@@ -1015,7 +1027,7 @@ def event(ui, args):
             break
         if not weighted:
             cap = EVENT_SWEEPS_PER_STAGE if cap is None else min(cap, EVENT_SWEEPS_PER_STAGE)
-        open_event_stage(ui, stage, current, starred[stage])
+        open_event_stage(ui, stage, current, points[stage])
         current = stage
         swept, cost = sweep_ap_stage(ui, args, "event_detail", "活动", stage, cap=cap,
                                      weights=weights[index:] if weighted else ())
@@ -1033,7 +1045,7 @@ def event(ui, args):
             if ap - args.reserve_ap < cost:
                 continue
             LOG.info("剩余行动点可用于活动第 %02d 关，继续扫荡。", stage)
-            open_event_stage(ui, stage, current, starred[stage])
+            open_event_stage(ui, stage, current, points[stage])
             current = stage
             swept, _ = sweep_ap_stage(ui, args, "event_detail", "活动", stage, cap=cap)
             total += swept
