@@ -4,6 +4,10 @@ from unittest.mock import Mock, patch
 import numpy as np
 
 import ba_daily as ba
+from core.capture import Frame
+from tasks.event import event_detail_stars
+from strategies.weighted import weighted_sweep_share
+from services.sweep import submit_sweep
 
 
 class RegressionTests(unittest.TestCase):
@@ -26,23 +30,23 @@ class RegressionTests(unittest.TestCase):
             weights = (2, 1, 1)
             amounts = []
             for start in range(len(weights)):
-                count = ba.weighted_sweep_share(available - sum(amounts), weights[start:])
+                count = weighted_sweep_share(available - sum(amounts), weights[start:])
                 amounts.append(count)
             self.assertEqual(amounts[::-1], expected)
 
     def test_stars_in_three_distinct_bands(self):
         pixels = np.zeros((720, 1280, 3), dtype=np.uint8)
-        frame = ba.Frame(pixels, (0, 0, 1280, 720))
+        frame = Frame(pixels, (0, 0, 1280, 720))
         for stars, y in enumerate((352, 385, 418), start=1):
             pixels[y:y + 12, 158:170] = (0, 198, 255)
-            self.assertEqual(ba.event_detail_stars(frame), stars)
+            self.assertEqual(event_detail_stars(frame), stars)
 
     def test_wrong_cost_or_count_never_confirmed(self):
         for text in ("", "行动点×60进行2次扫荡", "行动点×40进行3次扫荡", "青辉石×40进行2次扫荡"):
             ui = Mock()
             ui.read.return_value = text
             with self.assertRaises(ba.Stop):
-                ba.submit_sweep(ui, object(), 2, "行动点", 40)
+                submit_sweep(ui, object(), 2, "行动点", 40)
             ui.accept.assert_not_called()
 
     def test_asset_bundle(self):

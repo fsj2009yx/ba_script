@@ -1,0 +1,31 @@
+from core.common import LOG, Stop
+from services.stages import highest_starred
+from services.sweep import confirm_sweep, wait_sweep_amount
+
+
+def bounty(ui, args):
+    ui.start((1190, 643), (735, 398), "bounty")
+    _, frame = ui.wait("bounty")
+    tickets, _ = ui.ratio(frame, (152, 88, 197, 116))
+    if tickets == 0:
+        ui.lobby("bounty")
+        return
+    ui.press(frame, "bounty", (907, 195 + 122 * (args.bounty_area - 1)))
+    _, frame = ui.wait("bounty_list")
+    ui.client.scroll(frame, (973, 466), -16)
+    _, frame = ui.wait("bounty_list")
+    stage, point = highest_starred(ui, frame, "悬赏通缉")
+    LOG.info("悬赏通缉选择第 %d 关。", stage)
+    ui.press(frame, "bounty_list", point)
+    _, frame = ui.wait("bounty_detail")
+    if tickets > 1:
+        ui.press(frame, "bounty_detail", (1083, 302))
+    wait_sweep_amount(ui, "bounty_detail", tickets)
+    LOG.info("已核对悬赏扫荡次数 %d。", tickets)
+    confirm_sweep(ui, "bounty_detail", tickets, "悬赏通缉挑战券", tickets)
+    frame = ui.travel("bounty_detail", (1128, 141), "bounty_list", back=True)
+    remaining, _ = ui.ratio(frame, (279, 182, 324, 209))
+    if remaining != 0:
+        raise Stop(f"悬赏券剩余 {remaining} 张。")
+    LOG.info("悬赏通缉共扫荡 %d 次。", tickets)
+    ui.lobby("bounty_list")
