@@ -16,7 +16,7 @@ def mail(ui, args):
         if remaining == 0:
             LOG.info("邮箱未领取邮件为 0。")
             ui.lobby("mail")
-            return '邮箱已空' if attempt == 0 else None
+            return "邮箱已空" if attempt == 0 else None
         _, frame = ui.wait("mail_claim", timeout=10)
         LOG.info("领取前邮箱已有 %d 封未领取邮件。", remaining)
         ui.accept(frame, "mail_claim", (1135, 669))

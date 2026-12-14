@@ -1,4 +1,5 @@
 """按依赖顺序调度，隔离可恢复异常和输入环境故障。"""
+
 import time
 
 from core.common import LOG, FocusLost, Stop
@@ -54,8 +55,12 @@ def execute_task(ui, args, stamp, step, stats):
                 LOG.info("异常截图 %s", path)
             recover_home(ui)
             stats["recoveries"] += 1
-            if (pending or ui.inflight or isinstance(exc, UncertainSweep)
-                    or attempt == RECOVERY.task_retries):
+            if (
+                pending
+                or ui.inflight
+                or isinstance(exc, UncertainSweep)
+                or attempt == RECOVERY.task_retries
+            ):
                 LOG.error("%s 未完成 %s", label, exc)
                 return "失败"
             LOG.info("重新执行 %s，重试 %d/%d。", label, attempt + 1, RECOVERY.task_retries)
@@ -85,7 +90,17 @@ def run_steps(ui, args, stamp, steps):
         for label, status in results.items():
             LOG.info("%s  %s", label, status)
         for label, data in stats["sweeps"].items():
-            LOG.info("%s  已核对次数 %s，资源 %s → %s", label, data["completed"],
-                     data["initial"], data.get("remaining", data["initial"]))
-        LOG.info("OCR 空值或低置信 %d 次，兜底 %d 次，恢复 %d 次，耗时 %.1f 秒。",
-                 ui.ocr_failures, ui.fallbacks, stats["recoveries"], time.monotonic() - started)
+            LOG.info(
+                "%s  已核对次数 %s，资源 %s → %s",
+                label,
+                data["completed"],
+                data["initial"],
+                data.get("remaining", data["initial"]),
+            )
+        LOG.info(
+            "OCR 空值或低置信 %d 次，兜底 %d 次，恢复 %d 次，耗时 %.1f 秒。",
+            ui.ocr_failures,
+            ui.fallbacks,
+            stats["recoveries"],
+            time.monotonic() - started,
+        )

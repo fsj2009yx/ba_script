@@ -17,7 +17,7 @@ class RegressionTests(unittest.TestCase):
         self.assertEqual([s[0] for s in selected], ["event", "defense"])
         self.assertEqual(ba.STEPS[-1][0], "daily")
         self.assertEqual((args.reserve_ap, args.event_cap), (9, 8))
-        with patch("builtins.input", side_effect=["", "2"]):
+        with patch("builtins.input", side_effect=["", "2"]), patch("builtins.print"):
             self.assertEqual(ba.select_ap_strategy(args, selected), "2")
 
     def test_dry_run_never_prompts(self):
@@ -25,8 +25,13 @@ class RegressionTests(unittest.TestCase):
             self.assertEqual(ba.select_ap_strategy(ba.parse_args(["--dry-run"]), ba.STEPS), "1")
 
     def test_allocation_by_stage(self):
-        for available, expected in [(0, [0, 0, 0]), (20, [5, 5, 10]), (27, [7, 7, 13]),
-                                    (30, [7, 8, 15]), (40, [10, 10, 20])]:
+        for available, expected in [
+            (0, [0, 0, 0]),
+            (20, [5, 5, 10]),
+            (27, [7, 7, 13]),
+            (30, [7, 8, 15]),
+            (40, [10, 10, 20]),
+        ]:
             weights = (2, 1, 1)
             amounts = []
             for start in range(len(weights)):
@@ -38,7 +43,7 @@ class RegressionTests(unittest.TestCase):
         pixels = np.zeros((720, 1280, 3), dtype=np.uint8)
         frame = Frame(pixels, (0, 0, 1280, 720))
         for stars, y in enumerate((352, 385, 418), start=1):
-            pixels[y:y + 12, 158:170] = (0, 198, 255)
+            pixels[y : y + 12, 158:170] = (0, 198, 255)
             self.assertEqual(event_detail_stars(frame), stars)
 
     def test_wrong_cost_or_count_never_confirmed(self):

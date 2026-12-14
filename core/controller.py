@@ -9,7 +9,9 @@ from .common import HEIGHT, LOG, WIDTH
 from .window import USER32, Window, WindowError
 
 VIRTUAL_KEYS = {
-    "Enter": win32con.VK_RETURN, "F": ord("F"), "Esc": win32con.VK_ESCAPE,
+    "Enter": win32con.VK_RETURN,
+    "F": ord("F"),
+    "Esc": win32con.VK_ESCAPE,
     "Left": win32con.VK_LEFT,
 }
 
@@ -30,8 +32,7 @@ class Controller(Window):
         if not (0 <= x < WIDTH and 0 <= y < HEIGHT):
             raise WindowError(f"坐标越界 {point}")
         left, top, right, bottom = frame.bounds
-        physical = (left + round(x * (right - left) / WIDTH),
-                    top + round(y * (bottom - top) / HEIGHT))
+        physical = (left + round(x * (right - left) / WIDTH), top + round(y * (bottom - top) / HEIGHT))
         for delay in (0, 0.15, 0.35):
             time.sleep(delay)
             if self.bounds() != frame.bounds:

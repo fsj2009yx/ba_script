@@ -42,7 +42,7 @@ class Vision(Reader):
         numeric = name == "bounty_ten" or name.endswith("_empty") or name.startswith(("row_", "detail_"))
         if score < (0.987 if numeric else 0.83):
             return None
-        candidate = area[y:y + height, x:x + width]
+        candidate = area[y : y + height, x : x + width]
         color_tolerance = {"reward": 40, "enter_hint": 28, "f_hint": 28}.get(name, 17)
         diff = cv2.absdiff(candidate, anchor.image)
         if numeric and np.count_nonzero(diff.max(axis=2) > 40) > 5:
@@ -53,13 +53,22 @@ class Vision(Reader):
 
     def has(self, frame, name):
         if name == "event_badge":
-            return self.has(frame, "campaign") and self.read(
-                frame, EVENT_COUNTDOWN_BOX
-            ).startswith("距离结束还剩")
+            return self.has(frame, "campaign") and self.read(frame, EVENT_COUNTDOWN_BOX).startswith(
+                "距离结束还剩"
+            )
         anchor = self.anchors[name]
         height, width = anchor.image.shape[:2]
         x, y = anchor.x, anchor.y
-        return self.locate(frame, name, (
-            max(0, x - 3), max(0, y - 3),
-            min(WIDTH, x + width + 3), min(HEIGHT, y + height + 3),
-        )) is not None
+        return (
+            self.locate(
+                frame,
+                name,
+                (
+                    max(0, x - 3),
+                    max(0, y - 3),
+                    min(WIDTH, x + width + 3),
+                    min(HEIGHT, y + height + 3),
+                ),
+            )
+            is not None
+        )

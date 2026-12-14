@@ -1,4 +1,5 @@
 """离线检查一张 1280×720 日志截图的可见锚点。"""
+
 import argparse
 import sys
 from pathlib import Path

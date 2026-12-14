@@ -21,8 +21,10 @@ def event_tail(ui):
         _, frame = ui.wait("event_quests")
         rows = read_event_rows(ui, frame)[-EVENT_STAGE_COUNT:]
         tail = tuple(stage for _, stage in rows)
-        if tail == previous and len(tail) == EVENT_STAGE_COUNT and all(
-            after == before + 1 for before, after in itertools.pairwise(tail)
+        if (
+            tail == previous
+            and len(tail) == EVENT_STAGE_COUNT
+            and all(after == before + 1 for before, after in itertools.pairwise(tail))
         ):
             return tuple(reversed(tail)), {stage: (1124, y) for y, stage in rows}
         previous = tail
@@ -33,7 +35,7 @@ def event_detail_stars(frame):
     # Each mission objective has a gold star when completed, even below the AP cost.
     strip = cv2.cvtColor(crop(frame.pixels, (153, 352, 178, 447)), cv2.COLOR_BGR2HSV)
     gold = cv2.inRange(strip, (14, 90, 145), (38, 255, 255))
-    return sum(cv2.countNonZero(gold[y:y + 29]) >= 55 for y in (0, 33, 66))
+    return sum(cv2.countNonZero(gold[y : y + 29]) >= 55 for y in (0, 33, 66))
 
 
 def open_event_stage(ui, stage, current, point):
@@ -59,8 +61,7 @@ def open_event_stage(ui, stage, current, point):
             raise Stop(f"无法重新定位活动第 {stage:02d} 关。")
         _, point = selected
     path = f"event.{stage}"
-    if (stage in EVENT_WEIGHTED_STAGES and ui.has(frame, f"row_{stage}")
-            and point == ui.routes.point(path)):
+    if stage in EVENT_WEIGHTED_STAGES and ui.has(frame, f"row_{stage}") and point == ui.routes.point(path):
         ui.route(path)
     else:
         ui.press(frame, "event_quests", point)
@@ -75,8 +76,7 @@ def event(ui, args):
     event_hint = ui.has(home, "home_event_hint")
     campaign = ui.route("common.campaign")
     recognized = ui.has(campaign, "event_badge")
-    if not recognized and not event_hint and not ui.locate(
-            campaign, "event_countdown", (22, 92, 183, 125)):
+    if not recognized and not event_hint and not ui.locate(campaign, "event_countdown", (22, 92, 183, 125)):
         try:
             ui.wait("event_badge", timeout=4)
             recognized = True
@@ -129,19 +129,29 @@ def event(ui, args):
         else:
             LOG.warning("活动第 %02d 关未确认达到三星，跳过该关。", stage)
     if weighted:
-        LOG.info("活动扫荡权重 %s。", "，".join(
-            f"第 {stage:02d} 关 ×{weight}" for stage, weight in reversed(eligible.items())
-        ) or "无可扫荡关卡")
+        LOG.info(
+            "活动扫荡权重 %s。",
+            "，".join(f"第 {stage:02d} 关 ×{weight}" for stage, weight in reversed(eligible.items()))
+            or "无可扫荡关卡",
+        )
     else:
-        LOG.info("活动扫荡计划 %s，各最多 %d 次。",
-                 " → ".join(f"{stage:02d}" for stage in eligible) or "无可扫荡关卡",
-                 EVENT_SWEEPS_PER_STAGE)
+        LOG.info(
+            "活动扫荡计划 %s，各最多 %d 次。",
+            " → ".join(f"{stage:02d}" for stage in eligible) or "无可扫荡关卡",
+            EVENT_SWEEPS_PER_STAGE,
+        )
 
     if weighted and costs and len(costs) != len(eligible):
         raise Stop("部分活动关卡无法核对单价，保留体力。")
     plan = allocate(ap, costs, eligible, weighted=weighted, cap=args.event_cap, reserve=args.reserve_ap)
-    policy = {"strategy": args.ap_strategy, "stages": eligible, "costs": costs,
-                  "cap": args.event_cap, "reserve": args.reserve_ap, "fixed": EVENT_SWEEPS_PER_STAGE}
+    policy = {
+        "strategy": args.ap_strategy,
+        "stages": eligible,
+        "costs": costs,
+        "cap": args.event_cap,
+        "reserve": args.reserve_ap,
+        "fixed": EVENT_SWEEPS_PER_STAGE,
+    }
     plan = ui.journal.start(ap, plan, policy)
     LOG.info("活动剩余扫荡计划 %s，当前体力 %d。", plan, ap)
     total = 0

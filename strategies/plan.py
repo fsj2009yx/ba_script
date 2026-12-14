@@ -1,4 +1,5 @@
 """一次性按可用体力生成整数扫荡计划，恢复时沿用已保存的次数。"""
+
 from .fixed import fixed_cap
 from .weighted import weighted_sweep_share
 

@@ -1,15 +1,37 @@
 """只在明确识别出的页面上按 Esc。加载、未知弹窗和失焦不发送输入。"""
+
 from .common import LOG, Stop
 from .config import RECOVERY
-from .navigator import HOME_STATES
+
+HOME_STATES = ("home", "companion_prompt", "companion")
 
 # 先匹配遮罩内的详情和弹窗，再匹配底层页面。
 BACK_STATES = (
-    "sweep_confirm", "sweep_dimmed", "arena_opponent", "arena_party",
-    "schedule_room", "schedule_all", "schedule_map", "cafe_income",
-    "event_detail", "defense_detail", "bounty_detail", "event_quests",
-    "defense_list", "bounty_list", "signin_special", "signin", "mail",
-    "cafe", "schedule", "bounty", "arena", "event", "commission", "daily", "campaign",
+    "sweep_confirm",
+    "sweep_dimmed",
+    "arena_opponent",
+    "arena_party",
+    "schedule_room",
+    "schedule_all",
+    "schedule_map",
+    "cafe_income",
+    "event_detail",
+    "defense_detail",
+    "bounty_detail",
+    "event_quests",
+    "defense_list",
+    "bounty_list",
+    "signin_special",
+    "signin",
+    "mail",
+    "cafe",
+    "schedule",
+    "bounty",
+    "arena",
+    "event",
+    "commission",
+    "daily",
+    "campaign",
 )
 
 

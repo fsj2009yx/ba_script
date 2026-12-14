@@ -11,9 +11,12 @@ def init_logging(args):
     args.log_dir.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S") + f"-{os.getpid()}"
     logging.basicConfig(
-        level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s",
-        handlers=[logging.StreamHandler(sys.stdout),
-                  logging.FileHandler(args.log_dir / f"{stamp}.log", encoding="utf-8")],
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s",
+        handlers=[
+            logging.StreamHandler(sys.stdout),
+            logging.FileHandler(args.log_dir / f"{stamp}.log", encoding="utf-8"),
+        ],
     )
     return stamp
 

@@ -1,4 +1,5 @@
 """扫荡确认前先落盘。余额核对成功才能记入已完成，未知结果不能自动重发。"""
+
 import json
 import os
 from pathlib import Path
@@ -20,8 +21,22 @@ class SweepJournal:
                 self.data = json.loads(self.path.read_text(encoding="utf8"))
                 if not isinstance(self.data, dict) or self.data.get("task") != task:
                     raise ValueError("任务名称不符")
-                if not all(key in self.data for key in ("initial", "pending", "completed", "plan", "policy")):
+                if not all(
+                    key in self.data for key in ("initial", "pending", "completed", "plan", "policy")
+                ):
                     raise ValueError("记录缺少字段")
+                plan, done = self.data["plan"], self.data["completed"]
+                if (
+                    not isinstance(plan, dict)
+                    or not isinstance(done, dict)
+                    or not isinstance(self.data["policy"], dict)
+                    or not done.keys() <= plan.keys()
+                    or any(
+                        not k.isdigit() or type(n) is not int or not 0 <= n <= 2000 for k, n in plan.items()
+                    )
+                    or any(type(n) is not int or not 0 <= n <= plan[k] for k, n in done.items())
+                ):
+                    raise ValueError("计划或已完成次数无效")
             except (ValueError, TypeError) as exc:
                 raise UncertainSweep(f"无法读取扫荡进度 {self.path}，{exc}") from exc
         self.task = task
@@ -35,7 +50,7 @@ class SweepJournal:
         temp.replace(self.path)
 
     def check(self):
-        if self.data.get("pending"):
+        if self.data.get("pending") is not None:
             raise UncertainSweep(f"存在未核实的扫荡 {self.data['pending']}，请核对 {self.path}。")
 
     def start(self, initial, plan, policy):
@@ -44,10 +59,18 @@ class SweepJournal:
         if self.data:
             if self.data["policy"] != policy:
                 raise UncertainSweep(f"未结束的扫荡与本次策略或关卡不同，请核对 {self.path}。")
+            if not set(self.data["plan"]) <= {str(k) for k in plan}:
+                raise UncertainSweep(f"上次关卡不在当前可用列表内，请核对 {self.path}。")
             LOG.info("继续上次扫荡计划，已核对 %s。", self.data["completed"])
         else:
-            self.data = {"task": self.task, "initial": initial, "policy": policy, "pending": None,
-                             "plan": {str(k): v for k, v in plan.items()}, "completed": {}}
+            self.data = {
+                "task": self.task,
+                "initial": initial,
+                "policy": policy,
+                "pending": None,
+                "plan": {str(k): v for k, v in plan.items()},
+                "completed": {},
+            }
         return {int(k): v - self.data["completed"].get(k, 0) for k, v in self.data["plan"].items()}
 
     def prepare(self, stage, amount, cost, balance):
@@ -72,8 +95,10 @@ class SweepJournal:
         self.save()
 
     def complete(self):
-        return bool(self.data) and not self.data.get("pending") and all(
-            n == self.data["completed"].get(k, 0) for k, n in self.data["plan"].items()
+        return (
+            bool(self.data)
+            and not self.data.get("pending")
+            and all(n == self.data["completed"].get(k, 0) for k, n in self.data["plan"].items())
         )
 
     def finish(self):

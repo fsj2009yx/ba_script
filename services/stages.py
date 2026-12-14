@@ -45,8 +45,11 @@ def choose_stage(ui, state, requested=0):
     ui.scroll(frame, state, (984, 469), -18)
     for _ in range(8):
         _, frame = ui.wait(state)
-        rows = ([(stage, (1124, y)) for y, stage in read_event_rows(ui, frame)]
-                if state == "event_quests" else starred_rows(ui, frame, state))
+        rows = (
+            [(stage, (1124, y)) for y, stage in read_event_rows(ui, frame)]
+            if state == "event_quests"
+            else starred_rows(ui, frame, state)
+        )
         choices = [row for row in rows if not requested or row[0] == requested]
         if choices:
             return max(choices), frame

@@ -1,4 +1,5 @@
 """运行指定任务，记录该脚本的输入和前后页面。不会监听其他窗口。"""
+
 import argparse
 import json
 import sys

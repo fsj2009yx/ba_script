@@ -1,9 +1,17 @@
 from core.common import LOG, ScreenTimeout, Stop
 from core.ocr import crop
 
-SCHEDULE_ROOMS = ((292, 214), (635, 214), (973, 214),
-                  (292, 367), (635, 367), (973, 367), (292, 519),
-                  (635, 519), (973, 519))
+SCHEDULE_ROOMS = (
+    (292, 214),
+    (635, 214),
+    (973, 214),
+    (292, 367),
+    (635, 367),
+    (973, 367),
+    (292, 519),
+    (635, 519),
+    (973, 519),
+)
 SCHEDULE_LIST_TICKETS = (655, 139, 691, 164)
 
 

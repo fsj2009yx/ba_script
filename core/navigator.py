@@ -5,10 +5,10 @@ from services.popup import OVERLAYS
 from .common import HEIGHT, LOG, WIDTH, ScreenTimeout, Stop
 from .config import RECOVERY
 from .fallback import Routes
+from .recovery import BACK_STATES, HOME_STATES, recover_home
 from .vision import Vision
 
 KEY_HINTS = {"Enter": "enter_hint", "F": "f_hint"}
-HOME_STATES = ("home", "companion_prompt", "companion")
 CAMPAIGN_PARENTS = {
     "bounty_list": "bounty",
     "bounty": "campaign",
@@ -58,6 +58,7 @@ class UI(Vision):
     def wait(self, *states, timeout=RECOVERY.page_timeout, dismiss=True, settle=0.38):
         deadline = self.client.active_time() + timeout
         last_overlay = None
+        previous_pixels = None
         repeats = 0
         last_state = None
         since = 0
@@ -73,7 +74,11 @@ class UI(Vision):
             if state is None and dismiss:
                 for overlay, point in self.overlays.items():
                     if self.has(frame, overlay):
-                        repeats = repeats + 1 if last_overlay == overlay else 1
+                        # 多个连续的好感升级弹窗可能使用同一模板，只限制实际没有变化的画面。
+                        sample = frame.pixels[100:610:8, 160:1120:8].astype("int16")
+                        unchanged = last_overlay == overlay and abs(sample - previous_pixels).mean() < 2
+                        repeats = repeats + 1 if unchanged else 1
+                        previous_pixels = sample
                         last_overlay = overlay
                         if repeats > RECOVERY.max_same_screen_actions:
                             raise ScreenTimeout(f"弹窗未关闭 {overlay}")
@@ -99,9 +104,9 @@ class UI(Vision):
             raise Stop(f"确认前无法识别按钮 {anchor}")
         x, y = point
         hint = KEY_HINTS[key]
-        if self.locate(frame, hint, (
-            max(0, x - 42), max(0, y - 4), min(WIDTH, x + 42), min(HEIGHT, y + 56)
-        )):
+        if self.locate(
+            frame, hint, (max(0, x - 42), max(0, y - 4), min(WIDTH, x + 42), min(HEIGHT, y + 56))
+        ):
             self.key(frame, anchor, key, pause=pause)
         else:
             self.press(frame, anchor, point, pause=pause)
@@ -140,14 +145,18 @@ class UI(Vision):
 
     def startup(self):
         frame = self.client.frame()
-        if (not self.has(frame, "home") and self.has(frame, "idle_monitor")
-                and self.has(frame, "idle_window")):
+        if (
+            not self.has(frame, "home")
+            and self.has(frame, "idle_monitor")
+            and self.has(frame, "idle_window")
+        ):
             self.note_fallback("大厅隐藏菜单，点击背景一次唤醒")
             self.press(frame, "idle_monitor", (390, 115))
-        if not any(self.has(frame, name) for name in HOME_STATES):
-            from .recovery import BACK_STATES, recover_home
-            if any(self.has(frame, name) for name in BACK_STATES):
-                recover_home(self)
+            return self.home()
+        if not any(self.has(frame, name) for name in HOME_STATES) and any(
+            self.has(frame, name) for name in BACK_STATES
+        ):
+            recover_home(self)
         return self.home()
 
     def home(self):

@@ -30,21 +30,24 @@ class Reader:
     def read(self, frame, box, confidence=0.78):
         area = crop(frame.pixels, box)
         area = cv2.resize(area, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
+        previous_failures = self.ocr_failures
         results, _ = self.ocr(area, use_det=False, use_cls=False, use_rec=True)
         if not results or results[0][1] < confidence:
-            self.ocr_failures += 1
+            self.ocr_failures = previous_failures + 1
             return ""
         return (
             re.sub(r"\s+", "", results[0][0])
-            .replace("／", "/").replace("：", ":")
-            .replace("，", ",").replace("－", "-")
+            .replace("／", "/")
+            .replace("：", ":")
+            .replace("，", ",")
+            .replace("－", "-")
         )
 
     def numeric_text(self, frame, box, pattern, confidence=0.78):
         raw = self.read(frame, box, confidence)
         if re.fullmatch(pattern, raw):
             return raw
-        for scale in (2, 4, 5, 6, 7)[:RECOVERY.ocr_retries]:
+        for scale in (2, 4, 5, 6, 7)[: RECOVERY.ocr_retries]:
             area = cv2.resize(crop(frame.pixels, box), None, fx=scale, fy=scale)
             results, _ = self.ocr(area, use_det=False, use_cls=False, use_rec=True)
             if results and results[0][1] >= confidence:

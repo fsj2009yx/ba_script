@@ -32,6 +32,7 @@ def bounded_int(minimum, maximum):
         if not minimum <= number <= maximum:
             raise argparse.ArgumentTypeError(f"应在 {minimum} 至 {maximum} 之间")
         return number
+
     return parse
 
 
@@ -39,20 +40,30 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(
         description="蔚蓝档案 Windows 客户端日常。启动时选择活动和据点防御的体力分配策略。",
     )
-    parser.add_argument("--only", nargs="+", choices=[key for key, _, _ in STEPS],
-                        help="只执行所列模块，仍按日常顺序运行")
-    parser.add_argument("--ap-strategy", choices=tuple(AP_STRATEGIES),
-                        help="预选体力策略，1 为各 4 次，2 为活动优先按比例分配")
-    parser.add_argument("--event-stage", type=bounded_int(0, 99), default=0,
-                        help="单独扫荡指定活动关卡，0 表示选择活动倒数三关")
-    parser.add_argument("--event-cap", type=bounded_int(0, 99),
-                        help="限制活动总扫荡次数，默认按所选体力策略执行")
-    parser.add_argument("--reserve-ap", type=bounded_int(0, 999), default=0,
-                        help="预留行动点，默认 0")
-    parser.add_argument("--bounty-area", type=bounded_int(1, 5), default=1,
-                        help="悬赏共享票券投向第几个区域，默认 1 公路")
-    parser.add_argument("--arena-row", type=bounded_int(1, 3), default=3,
-                        help="默认挑战竞技场列表第 3 个对手")
+    parser.add_argument(
+        "--only", nargs="+", choices=[key for key, _, _ in STEPS], help="只执行所列模块，仍按日常顺序运行"
+    )
+    parser.add_argument(
+        "--ap-strategy",
+        choices=tuple(AP_STRATEGIES),
+        help="预选体力策略，1 为各 4 次，2 为活动优先按比例分配",
+    )
+    parser.add_argument(
+        "--event-stage",
+        type=bounded_int(0, 99),
+        default=0,
+        help="单独扫荡指定活动关卡，0 表示选择活动倒数三关",
+    )
+    parser.add_argument(
+        "--event-cap", type=bounded_int(0, 99), help="限制活动总扫荡次数，默认按所选体力策略执行"
+    )
+    parser.add_argument("--reserve-ap", type=bounded_int(0, 999), default=0, help="预留行动点，默认 0")
+    parser.add_argument(
+        "--bounty-area", type=bounded_int(1, 5), default=1, help="悬赏共享票券投向第几个区域，默认 1 公路"
+    )
+    parser.add_argument(
+        "--arena-row", type=bounded_int(1, 3), default=3, help="默认挑战竞技场列表第 3 个对手"
+    )
     parser.add_argument("--window", help="游戏窗口的标题或唯一标题片段")
     parser.add_argument("--record", action="store_true", help="本地记录脚本输入及操作前后画面")
     parser.add_argument("--dry-run", action="store_true", help="只验证大厅和显示执行顺序，不发送输入")
@@ -78,9 +89,13 @@ def main(argv=None):
             raise Stop("已有一份日常脚本正在运行。")
         args.ap_strategy = select_ap_strategy(args, steps)
         if any(key == "event" for key, _, _ in steps):
-            LOG.info("体力策略 %s。%s。预留 %d，活动总次数上限 %s。",
-                     args.ap_strategy, AP_STRATEGIES[args.ap_strategy], args.reserve_ap,
-                     args.event_cap if args.event_cap is not None else "不限")
+            LOG.info(
+                "体力策略 %s。%s。预留 %d，活动总次数上限 %s。",
+                args.ap_strategy,
+                AP_STRATEGIES[args.ap_strategy],
+                args.reserve_ap,
+                args.event_cap if args.event_cap is not None else "不限",
+            )
         client = Client(args.window, focus_timeout=0 if args.dry_run else RECOVERY.focus_timeout)
         client.focus(allow_switch=not args.dry_run)
         ui = UI(client)
@@ -91,6 +106,7 @@ def main(argv=None):
             return 0
         if args.record:
             from tools.recorder import Recorder
+
             ui.recorder = Recorder(args.log_dir / f"{stamp}-trace")
         ui.startup()
         code = run_steps(ui, args, stamp, steps)

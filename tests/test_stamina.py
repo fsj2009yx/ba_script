@@ -29,19 +29,23 @@ class BudgetTests(unittest.TestCase):
             self.assertEqual(sum(plan.values()), 5)
             plan = allocate(500, self.costs, self.weights, weighted=weighted, cap=6)
             self.assertEqual(sum(plan.values()), 6)
-        self.assertEqual(allocate(900, self.costs, self.weights, weighted=False), dict.fromkeys(self.weights, 4))
+        self.assertEqual(
+            allocate(900, self.costs, self.weights, weighted=False), dict.fromkeys(self.weights, 4)
+        )
         self.assertEqual(allocate(556, self.costs, self.weights, weighted=True), {12: 13, 11: 7, 10: 7})
 
     def test_two_stars_on_stage_eleven_blocks_entire_weighted_plan(self):
         ui = Mock()
         ui.wait.return_value = ("event_detail", Mock())
         args = Mock(event_stage=0, ap_strategy="2", event_cap=None, reserve_ap=0)
-        with (patch("tasks.event.event_tail", return_value=(tuple(self.weights), self.costs)),
-              patch("tasks.event.open_event_stage"),
-              patch("tasks.event.event_detail_stars", side_effect=[3, 2, 3]),
-              patch("tasks.event.stage_price", return_value=(556, 240, 20)),
-              patch("tasks.event.sweep_ap_stage") as sweep,
-              self.assertRaisesRegex(Stop, "11")):
+        with (
+            patch("tasks.event.event_tail", return_value=(tuple(self.weights), self.costs)),
+            patch("tasks.event.open_event_stage"),
+            patch("tasks.event.event_detail_stars", side_effect=[3, 2, 3]),
+            patch("tasks.event.stage_price", return_value=(556, 240, 20)),
+            patch("tasks.event.sweep_ap_stage") as sweep,
+            self.assertRaisesRegex(Stop, "11"),
+        ):
             event(ui, args)
         sweep.assert_not_called()
 
@@ -71,6 +75,12 @@ class JournalTests(unittest.TestCase):
             self.j.prepare(12, 2, 40, 80)
         with self.assertRaises(UncertainSweep):
             self.j.settle(80)
+
+    def test_corrupted_record_cannot_increase_budget(self):
+        self.j.data["completed"] = {"12": -1}
+        self.j.save()
+        with self.assertRaises(UncertainSweep):
+            SweepJournal(self.path, "restart", "event")
 
     def test_partial_resume(self):
         self.j.prepare(12, 2, 40, 80)
