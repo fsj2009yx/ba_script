@@ -91,7 +91,7 @@ def main(argv=None):
         if args.record:
             from tools.recorder import Recorder
             ui.recorder = Recorder(args.log_dir / f"{stamp}-trace")
-        ui.home()
+        ui.startup()
         for key, label, action in steps:
             LOG.info("开始 %s (%s)", label, key)
             action(ui, args)

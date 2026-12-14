@@ -27,7 +27,7 @@ def arena(ui, args):
             ui.wait("reward", timeout=18, dismiss=False)
             ui.wait("arena", timeout=20)
     _, frame = ui.wait("arena")
-    tickets, _ = ui.ratio(frame, (151, 476, 194, 501))
+    tickets = ui.remaining(frame, "arena", (151, 476, 194, 501))
     changes = 0
     while tickets:
         arena_ready(ui)
@@ -49,7 +49,7 @@ def arena(ui, args):
             continue
         ui.accept(frame, state, ARENA_RESULT_BUTTONS[state])
         _, frame = ui.wait("arena", timeout=18)
-        remaining, _ = ui.ratio(frame, (151, 476, 194, 501))
+        remaining = ui.remaining(frame, "arena", (151, 476, 194, 501))
         if remaining != tickets - 1:
             raise Stop(f"竞技场票券变化异常 {tickets} → {remaining}")
         LOG.info("竞技场票券 %d → %d。", tickets, remaining)

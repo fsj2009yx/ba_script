@@ -29,6 +29,15 @@ class UI(Vision):
         self.fallbacks = 0
         self.recorder = None
 
+    def remaining(self, frame, state, box):
+        try:
+            return self.ratio(frame, box)[0]
+        except Stop:
+            if self.has(frame, state) and self.has(frame, state + "_empty"):
+                self.note_fallback(f"{state} 零余额模板")
+                return 0
+            raise
+
     def note_fallback(self, name):
         self.fallbacks += 1
         LOG.warning("启用坐标或模板兜底 %s", name)
@@ -48,6 +57,8 @@ class UI(Vision):
 
     def wait(self, *states, timeout=RECOVERY.page_timeout, dismiss=True, settle=0.38):
         deadline = self.client.active_time() + timeout
+        last_overlay = None
+        repeats = 0
         last_state = None
         since = 0
         while self.client.active_time() < deadline:
@@ -62,6 +73,10 @@ class UI(Vision):
             if state is None and dismiss:
                 for overlay, point in self.overlays.items():
                     if self.has(frame, overlay):
+                        repeats = repeats + 1 if last_overlay == overlay else 1
+                        last_overlay = overlay
+                        if repeats > RECOVERY.max_same_screen_actions:
+                            raise ScreenTimeout(f"弹窗未关闭 {overlay}")
                         if overlay == "arena_record":
                             self.accept(frame, overlay, point, pause=0.65)
                         else:
@@ -122,6 +137,14 @@ class UI(Vision):
                 if not self.has(frame, origin):
                     return self.wait(*destinations, timeout=RECOVERY.loading_timeout)[1]
         raise Stop(f"导航未生效 {origin} → {' / '.join(destinations)}。")
+
+    def startup(self):
+        frame = self.client.frame()
+        if (not self.has(frame, "home") and self.has(frame, "idle_monitor")
+                and self.has(frame, "idle_window")):
+            self.note_fallback("大厅隐藏菜单，点击背景一次唤醒")
+            self.press(frame, "idle_monitor", (390, 115))
+        return self.home()
 
     def home(self):
         for _ in range(4):

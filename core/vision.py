@@ -26,9 +26,10 @@ class Vision(Reader):
     def __init__(self):
         super().__init__()
         self.anchors = {}
-        with np.load(ROOT / "assets" / "ba_ui.npz", allow_pickle=False) as bundle:
-            for name, x, y in json.loads(str(bundle["metadata"])):
-                self.anchors[name] = Anchor(bundle[name], x, y)
+        for file in ("ba_ui.npz", "supplement.npz"):
+            with np.load(ROOT / "assets" / file, allow_pickle=False) as bundle:
+                for name, x, y in json.loads(str(bundle["metadata"])):
+                    self.anchors[name] = Anchor(bundle[name], x, y)
 
     def locate(self, frame, name, box):
         anchor = self.anchors[name]
@@ -38,11 +39,15 @@ class Vision(Reader):
             return None
         scores = cv2.matchTemplate(area, anchor.image, cv2.TM_CCOEFF_NORMED)
         _, score, _, (x, y) = cv2.minMaxLoc(scores)
-        if score < 0.83:
+        numeric = name == "bounty_ten" or name.endswith("_empty") or name.startswith(("row_", "detail_"))
+        if score < (0.987 if numeric else 0.83):
             return None
         candidate = area[y:y + height, x:x + width]
         color_tolerance = {"reward": 40, "enter_hint": 28, "f_hint": 28}.get(name, 17)
-        if cv2.absdiff(candidate, anchor.image).mean() > color_tolerance:
+        diff = cv2.absdiff(candidate, anchor.image)
+        if numeric and np.count_nonzero(diff.max(axis=2) > 40) > 5:
+            return None
+        if diff.mean() > color_tolerance:
             return None
         return (box[0] + x + width // 2, box[1] + y + height // 2)
 

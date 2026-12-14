@@ -2,7 +2,7 @@ import cv2
 
 from core.common import LOG, ScreenTimeout, Stop
 from core.ocr import crop
-from services.stages import DETAIL_STAGE_NUMBER, choose_stage, read_event_rows, wait_stage
+from services.stages import choose_stage, detail_number, read_event_rows, wait_stage
 from services.stamina import wait_ap
 from services.sweep import sweep_ap_stage
 from strategies.fixed import EVENT_SWEEPS_PER_STAGE, fixed_cap
@@ -44,7 +44,7 @@ def open_event_stage(ui, stage, current, point):
             wait_stage(ui, "event_detail", stage)
         except ScreenTimeout:
             _, frame = ui.wait("event_detail")
-            if ui.number(frame, DETAIL_STAGE_NUMBER) != current:
+            if detail_number(ui, frame) != current:
                 raise
         else:
             return
@@ -56,19 +56,25 @@ def open_event_stage(ui, stage, current, point):
         if selected is None:
             raise Stop(f"无法重新定位活动第 {stage:02d} 关。")
         _, point = selected
-    ui.press(frame, "event_quests", point)
+    path = f"event.{stage}"
+    if (stage in EVENT_WEIGHTED_STAGES and ui.has(frame, f"row_{stage}")
+            and point == ui.routes.point(path)):
+        ui.route(path)
+    else:
+        ui.press(frame, "event_quests", point)
     wait_stage(ui, "event_detail", stage)
 
 
 def event(ui, args):
     if args.event_cap == 0:
         LOG.info("活动扫荡次数上限为 0，本次不分配行动点。")
-        return
+        return "活动次数上限为 0"
     home = ui.home()
     event_hint = ui.has(home, "home_event_hint")
     campaign = ui.route("common.campaign")
     recognized = ui.has(campaign, "event_badge")
-    if not recognized and not event_hint:
+    if not recognized and not event_hint and not ui.locate(
+            campaign, "event_countdown", (22, 92, 183, 125)):
         try:
             ui.wait("event_badge", timeout=4)
             recognized = True
@@ -101,7 +107,7 @@ def event(ui, args):
             if weighted or args.event_stage:
                 raise
             state, frame = ui.wait("event_detail", "event_quests", timeout=5)
-            current = ui.number(frame, DETAIL_STAGE_NUMBER) if state == "event_detail" else None
+            current = detail_number(ui, frame) if state == "event_detail" else None
             if current != stage:
                 LOG.warning("活动第 %02d 关无法进入详情，跳过该关。", stage)
                 continue

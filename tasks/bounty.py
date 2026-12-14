@@ -1,5 +1,5 @@
 from core.common import LOG, Stop
-from services.stages import highest_starred
+from services.stages import highest_starred, wait_stage
 from services.sweep import confirm_sweep, wait_sweep_amount
 
 
@@ -7,17 +7,18 @@ def bounty(ui, args):
     ui.route("common.campaign")
     ui.route("bounty.open")
     _, frame = ui.wait("bounty")
-    tickets, _ = ui.ratio(frame, (152, 88, 197, 116))
+    tickets = ui.remaining(frame, "bounty", (152, 88, 197, 116))
     if tickets == 0:
         ui.lobby("bounty")
-        return
+        return "悬赏券已清零"
     ui.press(frame, "bounty", (907, 195 + 122 * (args.bounty_area - 1)))
     _, frame = ui.wait("bounty_list")
     ui.scroll(frame, "bounty_list", (973, 466), -16)
     _, frame = ui.wait("bounty_list")
-    stage, point = highest_starred(ui, frame, "悬赏通缉")
+    stage, point = highest_starred(ui, frame, "bounty_list")
     LOG.info("悬赏通缉选择第 %d 关。", stage)
     ui.press(frame, "bounty_list", point)
+    wait_stage(ui, "bounty_detail", stage)
     _, frame = ui.wait("bounty_detail")
     if tickets > 1:
         ui.press(frame, "bounty_detail", (1083, 302))

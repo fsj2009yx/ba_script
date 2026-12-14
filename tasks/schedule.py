@@ -27,7 +27,10 @@ def open_schedule_room(ui, frame, point, remaining):
 def schedule(ui, args):
     ui.route("schedule.open")
     _, frame = ui.wait("schedule")
-    remaining, _ = ui.ratio(frame, (151, 89, 194, 116))
+    remaining = ui.remaining(frame, "schedule", (151, 89, 194, 116))
+    if not remaining:
+        ui.lobby("schedule")
+        return "日程券已清零"
     for location in (1, 0, 2, 3, 4):
         if remaining == 0:
             break

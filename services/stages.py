@@ -9,7 +9,7 @@ from core.ocr import crop
 DETAIL_STAGE_NUMBER = (141, 196, 188, 235)
 
 
-def starred_rows(ui, frame):
+def starred_rows(ui, frame, state):
     left, right = 681, 758
     rows = []
     bottom = 686
@@ -20,6 +20,13 @@ def starred_rows(ui, frame):
             stage = ui.read(frame, (x - 24, y - 40, x + 24, y - 11))
             if re.fullmatch(r"\d{1,2}", stage):
                 rows.append((int(stage), (1124, y - 16)))
+            else:
+                # 只有已校准的第十关、同一行存在三星且关卡详情再次核对时才允许兜底。
+                route = state.removesuffix("_list") + ".highest"
+                point = ui.routes.point(route)
+                if abs(point[1] - (y - 16)) <= 4:
+                    ui.note_fallback(route)
+                    rows.append((10, point))
             bottom = y - 21
         else:
             bottom -= 16
@@ -27,7 +34,7 @@ def starred_rows(ui, frame):
 
 
 def highest_starred(ui, frame, list_state):
-    rows = starred_rows(ui, frame)
+    rows = starred_rows(ui, frame, list_state)
     if not rows:
         raise Stop(f"{list_state} 的可见列表中没有找到三星关卡。")
     return max(rows)
@@ -39,7 +46,7 @@ def choose_stage(ui, state, requested=0):
     for _ in range(8):
         _, frame = ui.wait(state)
         rows = ([(stage, (1124, y)) for y, stage in read_event_rows(ui, frame)]
-                if state == "event_quests" else starred_rows(ui, frame))
+                if state == "event_quests" else starred_rows(ui, frame, state))
         choices = [row for row in rows if not requested or row[0] == requested]
         if choices:
             return max(choices), frame
@@ -48,6 +55,16 @@ def choose_stage(ui, state, requested=0):
 
 
 def read_event_rows(ui, frame):
+    if all(ui.has(frame, f"row_{n}") for n in (10, 11, 12)):
+        # 同一张图上三个独立数字模板均吻合，可省去整列文本检测。
+        entries = []
+        for n in (10, 11, 12):
+            _, y = ui.routes.point(f"event.{n}")
+            raw = ui.read(frame, (707, y - 31, 756, y + 2))
+            if raw != str(n):
+                ui.note_fallback(f"event.{n} 行号模板")
+            entries.append((y, n))
+        return entries
     left, top, right, bottom = (707, 145, 756, 682)
     column = crop(frame.pixels, (left, top, right, bottom))
     enlarged = cv2.resize(column, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
@@ -59,6 +76,25 @@ def read_event_rows(ui, frame):
     )
 
 
+def detail_number(ui, frame):
+    try:
+        value = ui.number(frame, DETAIL_STAGE_NUMBER)
+    except Stop:
+        value = None
+    matches = [n for n in (10, 11, 12) if ui.has(frame, f"detail_{n}")]
+    if not matches and ui.has(frame, "bounty_ten"):
+        matches = [10]
+    if len(matches) == 1:
+        if value is None:
+            ui.note_fallback(f"关卡详情 {matches[0]} 数字模板")
+            return matches[0]
+        if value != matches[0]:
+            raise Stop("关卡号 OCR 与详情模板不一致。")
+    if value is None:
+        raise Stop("无法确认关卡编号。")
+    return value
+
+
 def wait_stage(ui, detail, target):
     deadline = ui.client.active_time() + 5
     actual = "未读到"
@@ -66,7 +102,7 @@ def wait_stage(ui, detail, target):
         frame = ui.client.frame()
         if ui.has(frame, detail):
             try:
-                actual = ui.number(frame, DETAIL_STAGE_NUMBER)
+                actual = detail_number(ui, frame)
             except Stop:
                 pass
             if actual == target:

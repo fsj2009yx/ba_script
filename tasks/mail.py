@@ -3,10 +3,10 @@ from core.common import LOG, Stop
 
 def mail(ui, args):
     ui.route("mail.open")
-    for _ in range(3):
+    for attempt in range(3):
         _, frame = ui.wait("mail")
         try:
-            remaining, _ = ui.ratio(frame, (1154, 61, 1240, 92))
+            remaining = ui.remaining(frame, "mail", (1154, 61, 1240, 92))
         except Stop:
             if not ui.has(frame, "mail_claim"):
                 raise
@@ -16,7 +16,7 @@ def mail(ui, args):
         if remaining == 0:
             LOG.info("邮箱未领取邮件为 0。")
             ui.lobby("mail")
-            return
+            return '邮箱已空' if attempt == 0 else None
         _, frame = ui.wait("mail_claim", timeout=10)
         LOG.info("领取前邮箱已有 %d 封未领取邮件。", remaining)
         ui.accept(frame, "mail_claim", (1135, 669))

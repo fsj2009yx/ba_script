@@ -9,7 +9,7 @@ def defense(ui, args):
     ap, _ = ui.ratio(frame, AP_HOME)
     if ap <= args.reserve_ap:
         LOG.info("剩余行动点 %d，已到预留值 %d。", ap, args.reserve_ap)
-        return
+        return "已到预留值"
     ui.route("common.campaign")
     ui.route("defense.open")
     selected, frame = choose_stage(ui, "defense_list")
@@ -19,6 +19,8 @@ def defense(ui, args):
     LOG.info("据点防御选择最高三星第 %02d 关。", stage)
     ui.press(frame, "defense_list", point)
     wait_stage(ui, "defense_detail", stage)
-    sweep_ap_stage(ui, args, "defense_detail", "据点防御", stage)
+    swept, _ = sweep_ap_stage(ui, args, "defense_detail", "据点防御", stage)
     ui.travel("defense_detail", (1128, 140), "defense_list", back=True)
     ui.lobby("defense_list")
+    if not swept:
+        return "剩余体力或可扫荡次数不足"
