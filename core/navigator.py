@@ -2,10 +2,10 @@ import time
 
 from services.popup import OVERLAYS
 
-from .common import HEIGHT, LOG, ScreenTimeout, Stop, WIDTH
-from .vision import Vision
+from .common import HEIGHT, LOG, WIDTH, ScreenTimeout, Stop
 from .config import RECOVERY
 from .fallback import Routes
+from .vision import Vision
 
 KEY_HINTS = {"Enter": "enter_hint", "F": "f_hint"}
 HOME_STATES = ("home", "companion_prompt", "companion")
@@ -144,6 +144,10 @@ class UI(Vision):
                 and self.has(frame, "idle_window")):
             self.note_fallback("大厅隐藏菜单，点击背景一次唤醒")
             self.press(frame, "idle_monitor", (390, 115))
+        if not any(self.has(frame, name) for name in HOME_STATES):
+            from .recovery import BACK_STATES, recover_home
+            if any(self.has(frame, name) for name in BACK_STATES):
+                recover_home(self)
         return self.home()
 
     def home(self):

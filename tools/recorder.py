@@ -1,9 +1,9 @@
 """运行指定任务，记录该脚本的输入和前后页面。不会监听其他窗口。"""
 import argparse
 import json
-from pathlib import Path
 import sys
 import time
+from pathlib import Path
 
 if __name__ == "__main__" and not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -31,7 +31,7 @@ class Recorder:
             self.index += 1
             before = f"{self.index:03d}-before-{anchor}.png"
             save_frame(frame, self.directory / before)
-            self.pending = dict(source=anchor, action=action, before=before)
+            self.pending = {"source": anchor, "action": action, "before": before}
             self.started = time.monotonic()
 
 

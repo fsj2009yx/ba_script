@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 
-from .common import HEIGHT, ROOT, Stop, WIDTH
+from .common import HEIGHT, ROOT, WIDTH, Stop
 
 
 class Routes:

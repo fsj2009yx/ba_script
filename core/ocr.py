@@ -21,7 +21,7 @@ class Reader:
         # 捕获范围仅覆盖第三方推理调用，窗口和输入异常继续上抛。
         try:
             return self._engine(area, **kwargs)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - RapidOCR 对不同后端没有统一异常类型
             if self.ocr_failures == 0:
                 LOG.warning("OCR 引擎异常 %s", exc)
             self.ocr_failures += 1

@@ -1,10 +1,10 @@
 """从已完成的任务片段提取候选路径。候选数据仅供核对，不自动进入运行配置。"""
 import argparse
+import json
+import re
 from collections import defaultdict
 from datetime import datetime
-import json
 from pathlib import Path
-import re
 from statistics import median
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -59,8 +59,8 @@ def extract(directory):
     result = defaultdict(list)
     for (task, state, op, dest), times in samples.items():
         timings = [t for t in times if t is not None and 0 < t <= 30]
-        result[task].append(dict(source=state, action=op, next_anchor=dest, samples=len(times),
-                                 median_s=round(median(timings), 3) if timings else None))
+        result[task].append({"source": state, "action": op, "next_anchor": dest, "samples": len(times),
+                                 "median_s": round(median(timings), 3) if timings else None})
     return result
 
 

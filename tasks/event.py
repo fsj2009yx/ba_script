@@ -1,11 +1,13 @@
+import itertools
+
 import cv2
 
 from core.common import LOG, ScreenTimeout, Stop
 from core.ocr import crop
 from services.stages import choose_stage, detail_number, read_event_rows, wait_stage
-from services.stamina import wait_ap
-from services.sweep import sweep_ap_stage
-from strategies.fixed import EVENT_SWEEPS_PER_STAGE, fixed_cap
+from services.sweep import stage_price, sweep_ap_stage
+from strategies.fixed import EVENT_SWEEPS_PER_STAGE
+from strategies.plan import allocate
 from strategies.weighted import EVENT_WEIGHTED_STAGES
 
 EVENT_STAGE_COUNT = 3
@@ -20,7 +22,7 @@ def event_tail(ui):
         rows = read_event_rows(ui, frame)[-EVENT_STAGE_COUNT:]
         tail = tuple(stage for _, stage in rows)
         if tail == previous and len(tail) == EVENT_STAGE_COUNT and all(
-            after == before + 1 for before, after in zip(tail, tail[1:])
+            after == before + 1 for before, after in itertools.pairwise(tail)
         ):
             return tuple(reversed(tail)), {stage: (1124, y) for y, stage in rows}
         previous = tail
@@ -99,6 +101,8 @@ def event(ui, args):
             raise Stop(f"策略 2 需要确认活动第 10、11、12 关，当前识别到 {tuple(reversed(targets))}。")
 
     eligible = {}
+    costs = {}
+    ap = 0
     current = None
     for stage in targets:
         try:
@@ -116,6 +120,9 @@ def event(ui, args):
         stars = event_detail_stars(frame)
         LOG.info("活动第 %02d 关详情确认 %d/3 星。", stage, stars)
         if stars == 3:
+            ap, _, price = stage_price(ui, "event_detail", stage)
+            if price:
+                costs[stage] = price
             eligible[stage] = EVENT_WEIGHTED_STAGES[stage] if weighted and not args.event_stage else 1
         elif weighted or args.event_stage:
             raise Stop(f"活动第 {stage:02d} 关未确认三星，尚未提交活动扫荡。")
@@ -130,40 +137,24 @@ def event(ui, args):
                  " → ".join(f"{stage:02d}" for stage in eligible) or "无可扫荡关卡",
                  EVENT_SWEEPS_PER_STAGE)
 
+    if weighted and costs and len(costs) != len(eligible):
+        raise Stop("部分活动关卡无法核对单价，保留体力。")
+    plan = allocate(ap, costs, eligible, weighted=weighted, cap=args.event_cap, reserve=args.reserve_ap)
+    policy = {"strategy": args.ap_strategy, "stages": eligible, "costs": costs,
+                  "cap": args.event_cap, "reserve": args.reserve_ap, "fixed": EVENT_SWEEPS_PER_STAGE}
+    plan = ui.journal.start(ap, plan, policy)
+    LOG.info("活动剩余扫荡计划 %s，当前体力 %d。", plan, ap)
     total = 0
-    costs = {}
-    weights = tuple(eligible.values())
-    for index, stage in enumerate(eligible):
-        cap = None if args.event_cap is None else args.event_cap - total
-        if cap == 0:
-            break
-        if not weighted:
-            cap = fixed_cap(cap)
+    for stage, amount in plan.items():
+        if not amount:
+            continue
         open_event_stage(ui, stage, current, points[stage])
         current = stage
-        swept, cost = sweep_ap_stage(ui, args, "event_detail", "活动", stage, cap=cap,
-                                     weights=weights[index:] if weighted else ())
-        total += swept
-        if weighted and cost is not None:
-            costs[stage] = cost
-
-    if costs:
-        _, ap, _ = wait_ap(ui, "event_detail")
-        # 不同关卡单价可能不同，将仍买得起活动扫荡的体力用完。
-        for stage, cost in costs.items():
-            cap = None if args.event_cap is None else args.event_cap - total
-            if cap == 0:
-                break
-            if ap - args.reserve_ap < cost:
-                continue
-            LOG.info("剩余行动点可用于活动第 %02d 关，继续扫荡。", stage)
-            open_event_stage(ui, stage, current, points[stage])
-            current = stage
-            swept, _ = sweep_ap_stage(ui, args, "event_detail", "活动", stage, cap=cap)
-            total += swept
-            _, ap, _ = wait_ap(ui, "event_detail")
+        total += sweep_ap_stage(ui, args, "event_detail", "活动", stage, amount, costs[stage])
 
     if current is not None:
         ui.travel("event_detail", (1128, 140), "event_quests", back=True)
     LOG.info("活动合计扫荡 %d 次。", total)
     ui.lobby("event_quests")
+    if not total and not ui.journal.data.get("completed"):
+        return "无可分配的扫荡次数"

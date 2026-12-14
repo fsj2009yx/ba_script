@@ -5,9 +5,9 @@ import numpy as np
 
 import ba_daily as ba
 from core.capture import Frame
-from tasks.event import event_detail_stars
-from strategies.weighted import weighted_sweep_share
 from services.sweep import submit_sweep
+from strategies.weighted import weighted_sweep_share
+from tasks.event import event_detail_stars
 
 
 class RegressionTests(unittest.TestCase):

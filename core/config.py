@@ -1,6 +1,6 @@
 """配置在第一次使用时读取，参数错误在向游戏发送输入前报告。"""
-from dataclasses import dataclass
 import tomllib
+from dataclasses import dataclass
 
 from .common import ROOT, Stop
 

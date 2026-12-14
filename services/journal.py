@@ -1,0 +1,84 @@
+"""扫荡确认前先落盘。余额核对成功才能记入已完成，未知结果不能自动重发。"""
+import json
+import os
+from pathlib import Path
+
+from core.common import LOG, Stop
+
+
+class UncertainSweep(Stop):
+    """当前资源的提交结果未知，暂停该资源的使用。"""
+
+
+class SweepJournal:
+    def __init__(self, directory, stamp, task):
+        self.path = Path(directory) / f"{task}-active.json"
+        self.archive = Path(directory) / f"{stamp}-{task}.json"
+        self.data = {}
+        if self.path.exists():
+            try:
+                self.data = json.loads(self.path.read_text(encoding="utf8"))
+                if not isinstance(self.data, dict) or self.data.get("task") != task:
+                    raise ValueError("任务名称不符")
+                if not all(key in self.data for key in ("initial", "pending", "completed", "plan", "policy")):
+                    raise ValueError("记录缺少字段")
+            except (ValueError, TypeError) as exc:
+                raise UncertainSweep(f"无法读取扫荡进度 {self.path}，{exc}") from exc
+        self.task = task
+
+    def save(self):
+        temp = self.path.with_suffix(".tmp")
+        with temp.open("w", encoding="utf8") as stream:
+            json.dump(self.data, stream, ensure_ascii=False, indent=2)
+            stream.flush()
+            os.fsync(stream.fileno())
+        temp.replace(self.path)
+
+    def check(self):
+        if self.data.get("pending"):
+            raise UncertainSweep(f"存在未核实的扫荡 {self.data['pending']}，请核对 {self.path}。")
+
+    def start(self, initial, plan, policy):
+        self.check()
+        policy = json.loads(json.dumps(policy))
+        if self.data:
+            if self.data["policy"] != policy:
+                raise UncertainSweep(f"未结束的扫荡与本次策略或关卡不同，请核对 {self.path}。")
+            LOG.info("继续上次扫荡计划，已核对 %s。", self.data["completed"])
+        else:
+            self.data = {"task": self.task, "initial": initial, "policy": policy, "pending": None,
+                             "plan": {str(k): v for k, v in plan.items()}, "completed": {}}
+        return {int(k): v - self.data["completed"].get(k, 0) for k, v in self.data["plan"].items()}
+
+    def prepare(self, stage, amount, cost, balance):
+        self.check()
+        key = str(stage)
+        done = self.data["completed"].get(key, 0)
+        if amount <= 0 or done + amount > self.data["plan"].get(key, 0):
+            raise Stop("扫荡次数超出记录的预算。")
+        self.data["pending"] = {"stage": stage, "amount": amount, "cost": cost, "balance": balance}
+        self.save()
+
+    def settle(self, remaining):
+        entry = self.data["pending"]
+        expected = entry["balance"] - entry["cost"]
+        tolerance = 0 if self.task == "bounty" else 1
+        if not expected <= remaining <= expected + tolerance:
+            raise UncertainSweep(f"结算后余额异常，预期 {expected}，实际 {remaining}。")
+        completed = self.data["completed"]
+        key = str(entry["stage"])
+        completed[key] = completed.get(key, 0) + entry["amount"]
+        self.data.update(pending=None, remaining=remaining)
+        self.save()
+
+    def complete(self):
+        return bool(self.data) and not self.data.get("pending") and all(
+            n == self.data["completed"].get(k, 0) for k, n in self.data["plan"].items()
+        )
+
+    def finish(self):
+        self.check()
+        if self.path.exists():
+            if not self.complete():
+                raise UncertainSweep(f"扫荡计划尚未完成，保留进度 {self.path}。")
+            self.path.replace(self.archive)

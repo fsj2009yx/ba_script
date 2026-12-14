@@ -1,7 +1,6 @@
 from core.common import LOG, ScreenTimeout, Stop
 from core.ocr import crop
 
-
 SCHEDULE_ROOMS = ((292, 214), (635, 214), (973, 214),
                   (292, 367), (635, 367), (973, 367), (292, 519),
                   (635, 519), (973, 519))
@@ -49,6 +48,7 @@ def schedule(ui, args):
             if not ui.has(frame, "schedule_run"):
                 ui.travel("schedule_room", (964, 115), "schedule_all", back=True)
                 continue
+            ui.inflight = True
             ui.accept(frame, "schedule_run", (639, 549))
             ui.confirm("schedule_result", (641, 556), timeout=20, pause=0.65)
             _, frame = ui.wait("schedule_all")
@@ -56,6 +56,7 @@ def schedule(ui, args):
             if tickets != remaining - 1:
                 raise Stop(f"日程券变化异常 {remaining} → {tickets}")
             remaining = tickets
+            ui.inflight = False
         ui.travel("schedule_all", (1138, 100), "schedule_map", back=True)
         ui.travel("schedule_map", (55, 35), "schedule", back=True)
     if remaining:

@@ -9,20 +9,21 @@
 """
 
 import argparse
-from pathlib import Path
 import sys
+from pathlib import Path
 
 import win32gui
 
 from core.capture import Client
 from core.common import LOG, ROOT, Stop
+from core.config import RECOVERY
 from core.logger import init_logging, save_frame
 from core.navigator import UI
 from core.window import KERNEL32
-from core.config import RECOVERY
 from services.stamina import AP_HOME
 from strategies.base import AP_STRATEGIES, select_ap_strategy
 from tasks.base import STEPS
+from tasks.runner import run_steps
 
 
 def bounded_int(minimum, maximum):
@@ -92,12 +93,9 @@ def main(argv=None):
             from tools.recorder import Recorder
             ui.recorder = Recorder(args.log_dir / f"{stamp}-trace")
         ui.startup()
-        for key, label, action in steps:
-            LOG.info("开始 %s (%s)", label, key)
-            action(ui, args)
-            LOG.info("完成 %s (%s)", label, key)
+        code = run_steps(ui, args, stamp, steps)
         LOG.info("运行结束。")
-        return 0
+        return code
     except (Stop, KeyboardInterrupt, OSError, win32gui.error) as exc:
         LOG.error("已停止 %s", exc)
         if client is not None and client.last is not None:

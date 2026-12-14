@@ -39,9 +39,11 @@ def arena(ui, args):
                 raise Stop("无法识别竞技场跳过对抗赛选项。")
             ui.press(frame, "arena_skip_label", (1126, 604))
             ui.wait("arena_skip")
+        ui.inflight = True
         ui.confirm("arena_sortie", (1168, 670))
         state, frame = ui.wait(*ARENA_RESULT_BUTTONS, "arena_changed", timeout=40)
         if state == "arena_changed":
+            ui.inflight = False
             changes += 1
             if changes > 6:
                 raise Stop("竞技场对手排名连续变化。")
@@ -54,5 +56,6 @@ def arena(ui, args):
             raise Stop(f"竞技场票券变化异常 {tickets} → {remaining}")
         LOG.info("竞技场票券 %d → %d。", tickets, remaining)
         tickets = remaining
+        ui.inflight = False
         changes = 0
     ui.lobby("arena")

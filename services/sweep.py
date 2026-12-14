@@ -5,8 +5,8 @@ import cv2
 
 from core.common import LOG, Stop
 from core.ocr import crop
-from strategies.weighted import weighted_sweep_share
 
+from .stages import detail_number
 from .stamina import projected_cost, wait_ap
 
 
@@ -67,20 +67,24 @@ def finish_sweep(ui, detail):
     raise Stop("未识别到扫荡完成界面。请先检查票券或体力余额再重试。")
 
 
-def submit_sweep(ui, frame, amount, resource, cost):
+def submit_sweep(ui, frame, amount, resource, cost, *, stage=None, balance=None):
     line = ui.read(frame, (379, 305, 901, 365), confidence=0.71)
     pattern = rf"{resource}[xX×](\d+)进行(\d+)次扫荡"
     checked = re.search(pattern, line)
     if not checked or tuple(map(int, checked.groups())) != (cost, amount):
         raise Stop(f"扫荡确认内容与预期不一致 {line!r}，预期 {resource} {cost}、{amount} 次。")
+    ui.journal.prepare(stage, amount, cost, balance)
     ui.accept(frame, "sweep_confirm", (765, 503))
     LOG.info("已提交扫荡，等待结算。%s ×%d，%d 次。", resource, cost, amount)
 
 
-def confirm_sweep(ui, detail, amount, resource, cost):
+def confirm_sweep(ui, detail, amount, resource, cost, stage, balance):
+    _, frame = ui.wait(detail)
+    if detail_number(ui, frame) != stage or sweep_amount(ui, frame) != amount:
+        raise Stop("扫荡前关卡号或次数发生变化。")
     ui.confirm("sweep_start", (934, 404), key="F")
     _, frame = ui.wait("sweep_confirm")
-    submit_sweep(ui, frame, amount, resource, cost)
+    submit_sweep(ui, frame, amount, resource, cost, stage=stage, balance=balance)
     return finish_sweep(ui, detail)
 
 
@@ -105,43 +109,40 @@ def set_sweeps(ui, detail, count, available_count):
         ui.press(frame, detail, (1015, 301), pause=0.13)
 
 
-def sweep_ap_stage(ui, args, detail, mode, stage, cap=None, *, weights=()):
-    total = 0
-    cost = None
-    while cap is None or total < cap:
+def stage_price(ui, detail, stage):
+    frame, ap, limit = wait_ap(ui, detail)
+    if detail_number(ui, frame) != stage:
+        raise Stop("详情关卡与扫荡计划不符。")
+    count = sweep_amount(ui, frame)
+    if count == 0:
+        return ap, limit, None
+    if count != 1:
+        ui.press(frame, detail, (791, 302))
+        wait_sweep_amount(ui, detail, 1)
         frame, ap, limit = wait_ap(ui, detail)
-        count = sweep_amount(ui, frame)
-        if count == 0:
-            LOG.info("%s第 %02d 关当前可扫荡 0 次，余 %d 行动点。", mode, stage, ap)
-            break
-        if not ui.has(frame, "sweep_start"):
-            ui.wait("sweep_start", timeout=6)
-        if count != 1:
-            ui.press(frame, detail, (791, 302))
-            wait_sweep_amount(ui, detail, 1)
-            frame, ap, limit = wait_ap(ui, detail)
-        cost = projected_cost(ui, frame, ap)
-        available_count = max(0, (ap - args.reserve_ap) // cost)
-        if weights:
-            budget = available_count if cap is None else min(available_count, cap)
-            cap = weighted_sweep_share(budget, weights)
-            weights = ()
-        selected = available_count if cap is None else min(available_count, cap - total)
+    return ap, limit, projected_cost(ui, frame, ap)
+
+
+def sweep_ap_stage(ui, args, detail, mode, stage, cap, price):
+    total = 0
+    while total < cap:
+        ap, limit, cost = stage_price(ui, detail, stage)
+        if not cost or price != cost:
+            raise Stop("活动或委托的可扫荡状态或单价已变化。")
+        selected = min(cap - total, max(0, (ap - args.reserve_ap) // cost))
         if selected <= 0:
-            LOG.info("%s单次消耗 %d，余 %d 行动点，预留 %d。", mode, cost, ap, args.reserve_ap)
-            break
+            raise Stop("当前行动点不足以继续已记录的扫荡计划。")
         set_sweeps(ui, detail, selected, ap // cost)
         _, frame = ui.wait(detail)
         amount = sweep_amount(ui, frame)
         if not 0 < amount <= selected:
             raise Stop(f"扫荡次数 {amount} 超出 {selected} 次预算。")
-        confirm_sweep(ui, detail, amount, "行动点", amount * cost)
+        confirm_sweep(ui, detail, amount, "行动点", amount * cost, stage, ap)
         _, remaining, new_limit = wait_ap(ui, detail)
-        if new_limit != limit or remaining not in (ap - amount * cost, ap - amount * cost + 1):
-            raise Stop(f"{mode}扫荡后行动点异常 {ap} → {remaining}")
+        if new_limit != limit:
+            raise Stop(f"{mode}扫荡后行动点上限发生变化。")
+        ui.journal.settle(remaining)
         LOG.info("%s第 %02d 关 ×%d，行动点 %d → %d。", mode, stage, amount, ap, remaining)
         total += amount
-        if remaining - args.reserve_ap < cost:
-            break
     LOG.info("%s第 %02d 关合计扫荡 %d 次。", mode, stage, total)
-    return total, cost
+    return total

@@ -5,7 +5,7 @@ import win32con
 import win32gui
 import win32process
 
-from .common import FocusLost, LOG, Stop
+from .common import LOG, FocusLost, Stop
 
 WINDOW_NAMES = ("ブルーアーカイブ", "Blue Archive", "蔚蓝档案")
 FOCUS_RECOVERY_SECONDS = 60

@@ -1,7 +1,7 @@
 """离线检查一张 1280×720 日志截图的可见锚点。"""
 import argparse
-from pathlib import Path
 import sys
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -11,7 +11,6 @@ if __name__ == "__main__" and not __package__:
 
 from core.capture import Frame
 from core.vision import Vision
-
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

@@ -24,9 +24,11 @@ def bounty(ui, args):
         ui.press(frame, "bounty_detail", (1083, 302))
     wait_sweep_amount(ui, "bounty_detail", tickets)
     LOG.info("已核对悬赏扫荡次数 %d。", tickets)
-    confirm_sweep(ui, "bounty_detail", tickets, "悬赏通缉挑战券", tickets)
+    ui.journal.start(tickets, {stage: tickets}, {"area": args.bounty_area, "stage": stage})
+    confirm_sweep(ui, "bounty_detail", tickets, "悬赏通缉挑战券", tickets, stage, tickets)
     frame = ui.travel("bounty_detail", (1128, 141), "bounty_list", back=True)
     remaining, _ = ui.ratio(frame, (279, 182, 324, 209))
+    ui.journal.settle(remaining)
     if remaining != 0:
         raise Stop(f"悬赏券剩余 {remaining} 张。")
     LOG.info("悬赏通缉共扫荡 %d 次。", tickets)
