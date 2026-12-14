@@ -18,7 +18,8 @@ from core.capture import Client
 from core.common import LOG, ROOT, Stop
 from core.logger import init_logging, save_frame
 from core.navigator import UI
-from core.window import FOCUS_RECOVERY_SECONDS, KERNEL32
+from core.window import KERNEL32
+from core.config import RECOVERY
 from services.stamina import AP_HOME
 from strategies.base import AP_STRATEGIES, select_ap_strategy
 from tasks.base import STEPS
@@ -52,6 +53,7 @@ def parse_args(argv=None):
     parser.add_argument("--arena-row", type=bounded_int(1, 3), default=3,
                         help="默认挑战竞技场列表第 3 个对手")
     parser.add_argument("--window", help="游戏窗口的标题或唯一标题片段")
+    parser.add_argument("--record", action="store_true", help="本地记录脚本输入及操作前后画面")
     parser.add_argument("--dry-run", action="store_true", help="只验证大厅和显示执行顺序，不发送输入")
     parser.add_argument("--log-dir", type=Path, default=ROOT / "logs", help="保存执行记录和失败截图的目录")
     return parser.parse_args(argv)
@@ -78,7 +80,7 @@ def main(argv=None):
             LOG.info("体力策略 %s。%s。预留 %d，活动总次数上限 %s。",
                      args.ap_strategy, AP_STRATEGIES[args.ap_strategy], args.reserve_ap,
                      args.event_cap if args.event_cap is not None else "不限")
-        client = Client(args.window, focus_timeout=0 if args.dry_run else FOCUS_RECOVERY_SECONDS)
+        client = Client(args.window, focus_timeout=0 if args.dry_run else RECOVERY.focus_timeout)
         client.focus(allow_switch=not args.dry_run)
         ui = UI(client)
         if args.dry_run:
@@ -86,6 +88,9 @@ def main(argv=None):
             ap, limit = ui.ratio(frame, AP_HOME)
             LOG.info("大厅识别成功，体力 %d/%d。", ap, limit)
             return 0
+        if args.record:
+            from tools.recorder import Recorder
+            ui.recorder = Recorder(args.log_dir / f"{stamp}-trace")
         ui.home()
         for key, label, action in steps:
             LOG.info("开始 %s (%s)", label, key)

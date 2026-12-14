@@ -1,0 +1,11 @@
+{
+  "resolution": [1280, 720],
+  "routes": {
+    "open": [
+      {"from": "home", "click": [101, 652], "to": "cafe_visitors_ready|cafe"}
+    ],
+    "income": [
+      {"from": "cafe", "click": [1180, 655], "to": "cafe_income"}
+    ]
+  }
+}

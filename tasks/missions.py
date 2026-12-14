@@ -8,11 +8,11 @@ from services.stamina import AP_HOME, wait_ap
 
 
 def daily(ui, args):
-    ui.start((53, 231))
+    ui.route("missions.open")
     state, _ = ui.wait("daily", "companion_prompt", timeout=16)
     if state == "companion_prompt":
         ui.home()
-        ui.start((53, 231))
+        ui.route("missions.open")
     ui.click("daily", (576, 110))
     claimed = claim_rewards(ui, "daily", "daily_claim", (1150, 668))
     _, frame = ui.wait("daily")

@@ -18,7 +18,8 @@ def arena_ready(ui):
 
 
 def arena(ui, args):
-    ui.start((1190, 643), (880, 608), "arena")
+    ui.route("common.campaign")
+    ui.route("arena.open")
     for prize in ("arena_time", "arena_daily"):
         _, frame = ui.wait("arena", timeout=20)
         if ui.has(frame, prize):

@@ -2,10 +2,17 @@ from core.common import LOG, Stop
 
 
 def mail(ui, args):
-    ui.start((1155, 36))
+    ui.route("mail.open")
     for _ in range(3):
         _, frame = ui.wait("mail")
-        remaining, _ = ui.ratio(frame, (1154, 61, 1240, 92))
+        try:
+            remaining, _ = ui.ratio(frame, (1154, 61, 1240, 92))
+        except Stop:
+            if not ui.has(frame, "mail_claim"):
+                raise
+            ui.route("mail.collect", fallback=True)
+            ui.click("reward", ui.overlays["reward"])
+            continue
         if remaining == 0:
             LOG.info("邮箱未领取邮件为 0。")
             ui.lobby("mail")

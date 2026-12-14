@@ -1,0 +1,12 @@
+{
+  "resolution": [1280, 720],
+  "routes": {
+    "open": [
+      {"from": "campaign", "click": [722, 509], "to": "commission"},
+      {"from": "commission", "click": [929, 205], "to": "defense_list"}
+    ],
+    "highest": [
+      {"from": "defense_list", "click": [1124, 229], "to": "defense_detail"}
+    ]
+  }
+}

@@ -15,7 +15,7 @@ def event_tail(ui):
     _, frame = ui.wait("event_quests")
     previous = ()
     for _ in range(4):
-        ui.client.scroll(frame, (984, 469), -18)
+        ui.scroll(frame, "event_quests", (984, 469), -18)
         _, frame = ui.wait("event_quests")
         rows = read_event_rows(ui, frame)[-EVENT_STAGE_COUNT:]
         tail = tuple(stage for _, stage in rows)
@@ -66,17 +66,19 @@ def event(ui, args):
         return
     home = ui.home()
     event_hint = ui.has(home, "home_event_hint")
-    ui.travel("home", (1190, 643), "campaign")
-    try:
-        ui.wait("event_badge", timeout=9)
-    except ScreenTimeout:
-        if event_hint:
-            raise Stop("大厅显示活动进行中，业务区的活动入口未能识别。")
-        LOG.info("业务区未找到进行中的限时活动。")
-        ui.lobby("campaign")
-        return
-    ui.travel("event_badge", (105, 168), "event")
-    ui.travel("event", (942, 109), "event_quests")
+    campaign = ui.route("common.campaign")
+    recognized = ui.has(campaign, "event_badge")
+    if not recognized and not event_hint:
+        try:
+            ui.wait("event_badge", timeout=4)
+            recognized = True
+        except ScreenTimeout:
+            if not ui.read(campaign, (22, 92, 183, 125)):
+                raise Stop("无法区分活动入口缺失和 OCR 故障，保留体力。")
+            LOG.info("业务区未找到进行中的限时活动。")
+            ui.lobby("campaign")
+            return "当前无活动"
+    ui.route("event.open", fallback=not recognized)
     weighted = args.ap_strategy == "2"
     if args.event_stage:
         selected, _ = choose_stage(ui, "event_quests", args.event_stage)

@@ -1,0 +1,8 @@
+{
+  "resolution": [1280, 720],
+  "routes": {
+    "campaign": [
+      {"from": "home", "click": [1190, 643], "to": "campaign"}
+    ]
+  }
+}

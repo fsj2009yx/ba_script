@@ -1,0 +1,11 @@
+{
+  "resolution": [1280, 720],
+  "routes": {
+    "open": [
+      {"from": "home", "click": [1155, 36], "to": "mail"}
+    ],
+    "collect": [
+      {"from": "mail_claim", "click": [1135, 669], "to": "reward", "key": "Enter"}
+    ]
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "resolution": [1280, 720],
+  "routes": {
+    "10": [
+      {"from": "event_quests", "click": [1124, 301], "to": "event_detail"}
+    ],
+    "11": [
+      {"from": "event_quests", "click": [1124, 415], "to": "event_detail"}
+    ],
+    "12": [
+      {"from": "event_quests", "click": [1124, 529], "to": "event_detail"}
+    ],
+    "open": [
+      {"from": "campaign", "click": [105, 168], "to": "event"},
+      {"from": "event", "click": [942, 109], "to": "event_quests"}
+    ]
+  }
+}

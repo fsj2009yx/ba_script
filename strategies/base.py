@@ -1,8 +1,9 @@
 from core.common import Stop
+from core.config import FIXED, WEIGHTS
 
 AP_STRATEGIES = {
-    "1": "活动倒数三关各扫荡 4 次，剩余体力打据点防御",
-    "2": "体力优先供活动倒数三关，按关卡号从小到大约 1:1:2，余量打据点防御",
+    "1": f"活动倒数三关各扫荡 {FIXED} 次，剩余体力打据点防御",
+    "2": f"体力优先供活动倒数三关，按关卡号从小到大约 {':'.join(map(str, reversed(WEIGHTS.values())))}，余量打据点防御",
 }
 
 

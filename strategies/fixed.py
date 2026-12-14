@@ -1,4 +1,4 @@
-EVENT_SWEEPS_PER_STAGE = 4
+from core.config import FIXED as EVENT_SWEEPS_PER_STAGE
 
 
 def fixed_cap(remaining):

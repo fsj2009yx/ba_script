@@ -1,0 +1,8 @@
+{
+  "resolution": [1280, 720],
+  "routes": {
+    "open": [
+      {"from": "home", "click": [211, 652], "to": "schedule"}
+    ]
+  }
+}

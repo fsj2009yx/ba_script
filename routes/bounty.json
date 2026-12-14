@@ -1,0 +1,11 @@
+{
+  "resolution": [1280, 720],
+  "routes": {
+    "open": [
+      {"from": "campaign", "click": [735, 398], "to": "bounty"}
+    ],
+    "highest": [
+      {"from": "bounty_list", "click": [1124, 627], "to": "bounty_detail"}
+    ]
+  }
+}

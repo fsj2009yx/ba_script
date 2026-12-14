@@ -10,8 +10,8 @@ def defense(ui, args):
     if ap <= args.reserve_ap:
         LOG.info("剩余行动点 %d，已到预留值 %d。", ap, args.reserve_ap)
         return
-    ui.start((1190, 643), (722, 509), "commission")
-    ui.travel("commission", (929, 205), "defense_list")
+    ui.route("common.campaign")
+    ui.route("defense.open")
     selected, frame = choose_stage(ui, "defense_list")
     if selected is None:
         raise Stop("未找到三星可扫荡的据点防御关卡。")

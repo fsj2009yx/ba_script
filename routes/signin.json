@@ -1,0 +1,9 @@
+{
+  "resolution": [1280, 720],
+  "routes": {
+    "open": [
+      {"from": "home", "click": [222, 135], "to": "signin"},
+      {"from": "signin", "click": [108, 215], "to": "signin_special"}
+    ]
+  }
+}

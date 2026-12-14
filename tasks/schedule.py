@@ -25,7 +25,7 @@ def open_schedule_room(ui, frame, point, remaining):
 
 
 def schedule(ui, args):
-    ui.start((211, 652))
+    ui.route("schedule.open")
     _, frame = ui.wait("schedule")
     remaining, _ = ui.ratio(frame, (151, 89, 194, 116))
     for location in (1, 0, 2, 3, 4):

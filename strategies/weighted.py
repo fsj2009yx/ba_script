@@ -1,4 +1,6 @@
-EVENT_WEIGHTED_STAGES = {12: 2, 11: 1, 10: 1}
+from core.config import WEIGHTS
+
+EVENT_WEIGHTED_STAGES = WEIGHTS
 
 
 def weighted_sweep_share(available, weights):

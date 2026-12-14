@@ -4,6 +4,8 @@ from services.popup import OVERLAYS
 
 from .common import HEIGHT, LOG, ScreenTimeout, Stop, WIDTH
 from .vision import Vision
+from .config import RECOVERY
+from .fallback import Routes
 
 KEY_HINTS = {"Enter": "enter_hint", "F": "f_hint"}
 HOME_STATES = ("home", "companion_prompt", "companion")
@@ -23,8 +25,28 @@ class UI(Vision):
     def __init__(self, client):
         super().__init__()
         self.client = client
+        self.routes = Routes(self.anchors)
+        self.fallbacks = 0
+        self.recorder = None
 
-    def wait(self, *states, timeout=12, dismiss=True, settle=0.38):
+    def note_fallback(self, name):
+        self.fallbacks += 1
+        LOG.warning("启用坐标或模板兜底 %s", name)
+
+    def route(self, name, *, fallback=False):
+        return self.routes.run(self, name, fallback=fallback)
+
+    def record(self, frame, anchor, action=None):
+        if self.recorder:
+            self.recorder.observe(frame, anchor, action)
+
+    def scroll(self, frame, anchor, point, ticks):
+        if not self.has(frame, anchor):
+            raise Stop(f"滚动前无法确认页面 {anchor}")
+        self.record(frame, anchor, ["scroll", *point, ticks])
+        self.client.scroll(frame, point, ticks)
+
+    def wait(self, *states, timeout=RECOVERY.page_timeout, dismiss=True, settle=0.38):
         deadline = self.client.active_time() + timeout
         last_state = None
         since = 0
@@ -35,6 +57,7 @@ class UI(Vision):
             if state != last_state:
                 last_state, since = state, now
             if state and now - since >= settle:
+                self.record(frame, state)
                 return state, frame
             if state is None and dismiss:
                 for overlay, point in self.overlays.items():
@@ -52,6 +75,7 @@ class UI(Vision):
             raise Stop(f"点击前无法确认界面或按钮 {anchor}")
         point = point or self.anchors[anchor].center
         LOG.info("%s → 点击 (%d, %d)", anchor, *point)
+        self.record(frame, anchor, ["click", *point])
         self.client.click(frame, point)
         time.sleep(pause)
 
@@ -71,6 +95,7 @@ class UI(Vision):
         if not self.has(frame, anchor):
             raise Stop(f"发送 {key} 前无法确认界面 {anchor}")
         LOG.info("%s → %s", anchor, key)
+        self.record(frame, anchor, ["key", key])
         self.client.key(frame, key)
         time.sleep(pause)
 
@@ -84,7 +109,7 @@ class UI(Vision):
 
     def travel(self, origin, point, *destinations, back=False):
         """返回优先用 Esc，只有画面还停在原处时才改用点击。"""
-        for attempt in range(3):
+        for attempt in range(1 + RECOVERY.coordinate_retries + int(back)):
             _, frame = self.wait(origin)
             if back and attempt == 0:
                 self.key(frame, origin, "Esc")
@@ -95,15 +120,8 @@ class UI(Vision):
             except ScreenTimeout:
                 frame = self.client.frame()
                 if not self.has(frame, origin):
-                    return self.wait(*destinations, timeout=18)[1]
+                    return self.wait(*destinations, timeout=RECOVERY.loading_timeout)[1]
         raise Stop(f"导航未生效 {origin} → {' / '.join(destinations)}。")
-
-    def start(self, link, point=None, destination=None):
-        if point:
-            self.travel("home", link, "campaign")
-            self.travel("campaign", point, destination)
-        else:
-            self.click("home", link, pause=1.25)
 
     def home(self):
         for _ in range(4):

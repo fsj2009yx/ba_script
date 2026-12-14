@@ -4,7 +4,8 @@ from services.sweep import confirm_sweep, wait_sweep_amount
 
 
 def bounty(ui, args):
-    ui.start((1190, 643), (735, 398), "bounty")
+    ui.route("common.campaign")
+    ui.route("bounty.open")
     _, frame = ui.wait("bounty")
     tickets, _ = ui.ratio(frame, (152, 88, 197, 116))
     if tickets == 0:
@@ -12,7 +13,7 @@ def bounty(ui, args):
         return
     ui.press(frame, "bounty", (907, 195 + 122 * (args.bounty_area - 1)))
     _, frame = ui.wait("bounty_list")
-    ui.client.scroll(frame, (973, 466), -16)
+    ui.scroll(frame, "bounty_list", (973, 466), -16)
     _, frame = ui.wait("bounty_list")
     stage, point = highest_starred(ui, frame, "悬赏通缉")
     LOG.info("悬赏通缉选择第 %d 关。", stage)

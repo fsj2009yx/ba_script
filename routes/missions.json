@@ -1,0 +1,11 @@
+{
+  "resolution": [1280, 720],
+  "routes": {
+    "open": [
+      {"from": "home", "click": [53, 231], "to": "daily|companion_prompt"}
+    ],
+    "milestone": [
+      {"from": "daily", "click": [976, 667], "to": "daily", "key": "Enter"}
+    ]
+  }
+}

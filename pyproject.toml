@@ -1,0 +1,17 @@
+[project]
+name = "ba-daily"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "numpy==2.5.5",
+    "onnxruntime==1.32.0",
+    "opencv-python==5.1.0.95",
+    "Pillow==13.0.0",
+    "pywin32==312",
+    "rapidocr-onnxruntime==1.4.4",
+]
+
+[tool.uv]
+package = false
+environments = ["sys_platform == 'win32' and platform_machine == 'AMD64'"]
+constraint-dependencies = ["flatbuffers==25.12.19", "protobuf==7.36.2"]

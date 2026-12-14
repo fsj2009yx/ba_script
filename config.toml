@@ -1,0 +1,16 @@
+[recovery]
+ocr_retries = 2
+coordinate_retries = 1
+task_retries = 2
+page_timeout = 12
+loading_timeout = 30
+max_same_screen_actions = 3
+focus_timeout = 60
+continue_on_failure = true
+
+[strategy.fixed]
+per_stage = 4
+
+[strategy.weighted]
+stages = [10, 11, 12]
+weights = [1, 1, 2]

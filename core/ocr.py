@@ -3,7 +3,8 @@ import re
 import cv2
 from rapidocr_onnxruntime import RapidOCR
 
-from .common import Stop
+from .common import LOG, Stop
+from .config import RECOVERY
 
 
 def crop(image, box):
@@ -13,13 +14,25 @@ def crop(image, box):
 
 class Reader:
     def __init__(self):
-        self.ocr = RapidOCR(intra_op_num_threads=1, inter_op_num_threads=1)
+        self.ocr_failures = 0
+        self._engine = RapidOCR(intra_op_num_threads=1, inter_op_num_threads=1)
+
+    def ocr(self, area, **kwargs):
+        # 捕获范围仅覆盖第三方推理调用，窗口和输入异常继续上抛。
+        try:
+            return self._engine(area, **kwargs)
+        except Exception as exc:
+            if self.ocr_failures == 0:
+                LOG.warning("OCR 引擎异常 %s", exc)
+            self.ocr_failures += 1
+            return None, None
 
     def read(self, frame, box, confidence=0.78):
         area = crop(frame.pixels, box)
         area = cv2.resize(area, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
         results, _ = self.ocr(area, use_det=False, use_cls=False, use_rec=True)
         if not results or results[0][1] < confidence:
+            self.ocr_failures += 1
             return ""
         return (
             re.sub(r"\s+", "", results[0][0])
@@ -27,9 +40,23 @@ class Reader:
             .replace("，", ",").replace("－", "-")
         )
 
+    def numeric_text(self, frame, box, pattern, confidence=0.78):
+        raw = self.read(frame, box, confidence)
+        if re.fullmatch(pattern, raw):
+            return raw
+        for scale in (2, 4, 5, 6, 7)[:RECOVERY.ocr_retries]:
+            area = cv2.resize(crop(frame.pixels, box), None, fx=scale, fy=scale)
+            results, _ = self.ocr(area, use_det=False, use_cls=False, use_rec=True)
+            if results and results[0][1] >= confidence:
+                raw = re.sub(r"\s+", "", results[0][0]).replace("／", "/")
+                if re.fullmatch(pattern, raw):
+                    break
+        return raw
+
     def ratio(self, frame, box):
-        raw = self.read(frame, box)
-        numbers = re.fullmatch(r"(\d{1,4})/(\d{1,4})", raw)
+        pattern = r"(\d{1,4})/(\d{1,4})"
+        raw = self.numeric_text(frame, box, pattern)
+        numbers = re.fullmatch(pattern, raw)
         if not numbers:
             raise Stop(f"无法识别资源计数 {raw!r}，区域 {box}")
         current, limit = map(int, numbers.groups())
@@ -38,7 +65,7 @@ class Reader:
         return current, limit
 
     def number(self, frame, box):
-        raw = self.read(frame, box, confidence=0.72)
+        raw = self.numeric_text(frame, box, r"\d{1,4}", confidence=0.72)
         if not re.fullmatch(r"\d{1,4}", raw):
             raise Stop(f"无法识别数字 {raw!r}，区域 {box}")
         return int(raw)

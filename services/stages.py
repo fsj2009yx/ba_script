@@ -35,7 +35,7 @@ def highest_starred(ui, frame, list_state):
 
 def choose_stage(ui, state, requested=0):
     _, frame = ui.wait(state)
-    ui.client.scroll(frame, (984, 469), -18)
+    ui.scroll(frame, state, (984, 469), -18)
     for _ in range(8):
         _, frame = ui.wait(state)
         rows = ([(stage, (1124, y)) for y, stage in read_event_rows(ui, frame)]
@@ -43,7 +43,7 @@ def choose_stage(ui, state, requested=0):
         choices = [row for row in rows if not requested or row[0] == requested]
         if choices:
             return max(choices), frame
-        ui.client.scroll(frame, (984, 469), 3)
+        ui.scroll(frame, state, (984, 469), 3)
     return None, frame
 
 

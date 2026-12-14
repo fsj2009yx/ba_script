@@ -54,10 +54,9 @@ def cafe_bond(ui):
 
 
 def cafe(ui, args):
-    ui.start((101, 652))
-    frame = cafe_room(ui)
-    ui.press(frame, "cafe", (1180, 655))
-    _, frame = ui.wait("cafe_income")
+    ui.route("cafe.open")
+    cafe_room(ui)
+    frame = ui.route("cafe.income")
     if ui.has(frame, "cafe_claim"):
         ui.accept(frame, "cafe_claim", (640, 528))
         ui.wait("cafe_income", timeout=18)
