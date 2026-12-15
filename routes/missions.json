@@ -5,7 +5,7 @@
       {"from": "home", "click": [53, 231], "to": "daily|companion_prompt"}
     ],
     "milestone": [
-      {"from": "daily", "click": [976, 667], "to": "daily", "key": "Enter"}
+      {"from": "daily", "click": [976, 667], "to": "reward|daily", "key": "Enter"}
     ]
   }
 }
