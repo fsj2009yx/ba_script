@@ -7,7 +7,7 @@ import win32process
 
 from .common import LOG, FocusLost, Stop
 
-WINDOW_NAMES = ("ブルーアーカイブ", "Blue Archive", "蔚蓝档案")
+WINDOW_NAMES = ("ブルーアーカイブ", "Blue Archive", "蔚蓝档案","BlueArchive","ブルアカ")
 FOCUS_RECOVERY_SECONDS = 60
 USER32 = ctypes.WinDLL("user32", use_last_error=True)
 KERNEL32 = ctypes.windll.kernel32
