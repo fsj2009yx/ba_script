@@ -17,39 +17,50 @@ def arena_ready(ui):
     raise Stop("竞技场等待时间超出 55 秒。")
 
 
-def arena(ui, args):
-    ui.route("common.campaign")
-    ui.route("arena.open")
+def collect_prizes(ui):
     for prize in ("arena_time", "arena_daily"):
         _, frame = ui.wait("arena", timeout=20)
         if ui.has(frame, prize):
             ui.press(frame, prize)
             ui.wait("reward", timeout=18, dismiss=False)
             ui.wait("arena", timeout=20)
+
+
+def fight(ui, args):
+    """对手排名变化时重新选择，不记作一次战斗。"""
+    ui.travel("arena", (739, 230 + 159 * (args.arena_row - 1)), "arena_opponent")
+    ui.confirm("arena_opponent", (641, 572))
+    _, frame = ui.wait("arena_party", timeout=20)
+    if not ui.has(frame, "arena_skip"):
+        if not ui.has(frame, "arena_skip_label"):
+            raise Stop("无法识别竞技场跳过对抗赛选项。")
+        ui.press(frame, "arena_skip_label", (1126, 604))
+        ui.wait("arena_skip")
+    ui.inflight = True
+    ui.confirm("arena_sortie", (1168, 670))
+    state, frame = ui.wait(*ARENA_RESULT_BUTTONS, "arena_changed", timeout=40)
+    if state == "arena_changed":
+        ui.inflight = False
+        ui.accept(frame, state, (640, 505))
+        return False
+    ui.accept(frame, state, ARENA_RESULT_BUTTONS[state])
+    return True
+
+
+def arena(ui, args):
+    ui.route("common.campaign")
+    ui.route("arena.open")
+    collect_prizes(ui)
     _, frame = ui.wait("arena")
     tickets = ui.remaining(frame, "arena", (151, 476, 194, 501))
     changes = 0
     while tickets:
         arena_ready(ui)
-        ui.travel("arena", (739, 230 + 159 * (args.arena_row - 1)), "arena_opponent")
-        ui.confirm("arena_opponent", (641, 572))
-        _, frame = ui.wait("arena_party", timeout=20)
-        if not ui.has(frame, "arena_skip"):
-            if not ui.has(frame, "arena_skip_label"):
-                raise Stop("无法识别竞技场跳过对抗赛选项。")
-            ui.press(frame, "arena_skip_label", (1126, 604))
-            ui.wait("arena_skip")
-        ui.inflight = True
-        ui.confirm("arena_sortie", (1168, 670))
-        state, frame = ui.wait(*ARENA_RESULT_BUTTONS, "arena_changed", timeout=40)
-        if state == "arena_changed":
-            ui.inflight = False
+        if not fight(ui, args):
             changes += 1
             if changes > 6:
                 raise Stop("竞技场对手排名连续变化。")
-            ui.accept(frame, state, (640, 505))
             continue
-        ui.accept(frame, state, ARENA_RESULT_BUTTONS[state])
         _, frame = ui.wait("arena", timeout=18)
         remaining = ui.remaining(frame, "arena", (151, 476, 194, 501))
         if remaining != tickets - 1:
