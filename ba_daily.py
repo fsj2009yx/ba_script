@@ -1,7 +1,7 @@
 """蔚蓝档案 Windows 客户端日常，适用于简体中文界面。
 
 在游戏大厅启动。--dry-run 检查界面和执行顺序，--only 用于选跑模块。
-签到、邮件、咖啡厅先处理资源入账，日程与两类挑战分别清票。
+战术对抗赛优先开战，冷却期间穿插其它日常，资源入账后再分配体力。
 启动时选择活动倒数三关各扫荡四次，或按 1:1:2 优先分配体力，余量用于最高三星据点防御。
 扫荡用 F 打开确认，Enter 确认与结算，Esc 返回，活动详情可用左方向键切关。
 工作任务的领取放在最后。
@@ -23,7 +23,7 @@ from core.window import KERNEL32
 from services.stamina import AP_HOME
 from strategies.base import AP_STRATEGIES, select_ap_strategy
 from tasks.base import STEPS
-from tasks.runner import run_steps
+from tasks.runner import describe_steps, run_steps
 
 
 def bounded_int(minimum, maximum):
@@ -77,7 +77,7 @@ def main(argv=None):
     args = parse_args(argv)
     stamp = init_logging(args)
     steps = [step for step in STEPS if args.only is None or step[0] in args.only]
-    LOG.info("操作拓扑 %s", " → ".join(label for _, label, _ in steps))
+    LOG.info("操作拓扑 %s", describe_steps(steps, event_cap=args.event_cap))
     mutex = KERNEL32.CreateMutexW(None, False, "Local\\BlueArchiveDailyScript")
     if not mutex:
         LOG.error("无法创建运行锁。")

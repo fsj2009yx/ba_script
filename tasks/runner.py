@@ -1,6 +1,7 @@
 """按依赖顺序调度，隔离可恢复异常和输入环境故障。"""
 
 import time
+from collections import deque
 
 from core.common import LOG, FocusLost, Stop
 from core.config import RECOVERY
@@ -9,11 +10,42 @@ from core.recovery import recover_home
 from core.window import WindowError
 from services.journal import SweepJournal, UncertainSweep
 
+from .arena import ArenaPause, ArenaSession
+
 SWEEPS = {"bounty", "event", "defense"}
 
 
-def execute_task(ui, args, stamp, step, stats):
+def cooldown_group(pending, *, event_failed=False, event_cap=None):
+    """取紧随竞技场的任务，两个短任务合并，工作任务保持在最后。"""
+    if not pending or pending[0][0] == "daily":
+        return []
+    current = pending[0][0]
+    following = pending[1][0] if len(pending) > 1 else None
+    if current == "defense" and event_failed:
+        return []
+    if current == "event" and event_cap == 0:
+        # 零次活动本身不需要离开竞技场，若有据点任务则在同一段冷却中执行。
+        return [pending[0], pending[1]] if following == "defense" else []
+    if current == "signin" and following == "mail":
+        return [pending[0], pending[1]]
+    return [pending[0]]
+
+
+def describe_steps(steps, *, event_cap=None):
+    if not steps or steps[0][0] != "arena" or not cooldown_group(steps[1:], event_cap=event_cap):
+        return " → ".join(label for _, label, _ in steps)
+    pending = steps[1:]
+    groups = []
+    while group := cooldown_group(pending, event_cap=event_cap):
+        groups.append("＋".join(label for _, label, _ in group))
+        pending = pending[len(group) :]
+    start = f"战术对抗赛先开战，冷却时按组穿插，清票后继续余项（{' → '.join(groups)}）"
+    return " → ".join([start, *(label for _, label, _ in pending)])
+
+
+def execute_task(ui, args, stamp, step, stats, *, next_task=None):
     key, label, action = step
+    back_to_campaign = key == "bounty" and next_task == "arena"
     before = ui.fallbacks
     for attempt in range(RECOVERY.task_retries + 1):
         LOG.info("开始 %s (%s)", label, key)
@@ -34,8 +66,19 @@ def execute_task(ui, args, stamp, step, stats):
                     related.check()
                     if key == "defense" and related.data and not related.complete():
                         raise UncertainSweep("活动计划尚未完成，据点防御保留体力。")
-            reason = action(ui, args)
-            ui.home()
+            if key == "arena":
+                reason = action(ui, args, session=stats["arena"], next_task=next_task)
+                if isinstance(reason, ArenaPause):
+                    LOG.info("完成 %s本段 (%s)", label, key)
+                    return reason
+            elif back_to_campaign:
+                reason = action(ui, args, return_to_campaign=True)
+            else:
+                reason = action(ui, args)
+            if back_to_campaign:
+                ui.wait("campaign")
+            else:
+                ui.home()
             if ui.journal:
                 ui.journal.finish()
                 if ui.journal.data:
@@ -69,16 +112,35 @@ def execute_task(ui, args, stamp, step, stats):
 def run_steps(ui, args, stamp, steps):
     started = time.monotonic()
     results = {}
-    stats = {"recoveries": 0, "sweeps": {}}
+    session = ArenaSession()
+    stats = {"recoveries": 0, "sweeps": {}, "arena": session}
+    pending = deque(steps)
     event_failed = False
     try:
-        for step in steps:
+        while pending:
+            step = pending.popleft()
             key, label, _ = step
             if key == "defense" and event_failed:
                 results[label] = "跳过（活动未完成，保留体力）"
                 continue
+            group = []
+            if key == "arena":
+                group = cooldown_group(pending, event_failed=event_failed, event_cap=args.event_cap)
+                next_task = group[0][0] if group else None
+            else:
+                next_task = pending[0][0] if pending else None
             results[label] = "中止"
-            result = execute_task(ui, args, stamp, step, stats)
+            result = execute_task(ui, args, stamp, step, stats, next_task=next_task)
+            if isinstance(result, ArenaPause):
+                # 只重新排入竞技场。穿插任务仍走常规重试、结算记录和失败处理。
+                pending.insert(len(group), step)
+                results[label] = f"未完成（剩余 {result.remaining} 张票）"
+                LOG.info(
+                    "竞技场剩余 %d 张票，冷却期间执行 %s。",
+                    result.remaining,
+                    "、".join(task[1] for task in group),
+                )
+                continue
             results[label] = result
             if result == "失败":
                 event_failed |= key == "event"
@@ -89,6 +151,13 @@ def run_steps(ui, args, stamp, steps):
         LOG.info("日常执行报告，体力策略 %s", args.ap_strategy)
         for label, status in results.items():
             LOG.info("%s  %s", label, status)
+        if session.tickets is not None:
+            LOG.info(
+                "竞技场已核对 %d 场，穿插 %d 次，场内等待 %.1f 秒。",
+                session.battles,
+                session.breaks,
+                session.waited,
+            )
         for label, data in stats["sweeps"].items():
             LOG.info(
                 "%s  已核对次数 %s，资源 %s → %s",
