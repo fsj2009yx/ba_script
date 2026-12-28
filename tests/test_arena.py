@@ -4,10 +4,13 @@ import math
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
-from tasks.arena import cooldown_seconds
+from core.common import ScreenTimeout, Stop
+from core.navigator import UI
+from tasks.arena import ArenaSession, arena, cooldown_seconds, fight
 from tasks.base import STEPS
+from tasks.bounty import bounty
 from tasks.runner import describe_steps, run_steps
 
 
@@ -143,6 +146,121 @@ class ArenaTests(unittest.TestCase):
         self.assertEqual(self.execute("arena", "mail"), 0)
         self.assertEqual(self.order, ["fight", "fight", "mail"])
         self.ui.route.assert_called_once_with("arena.open")
+
+    def test_no_arena_preserves_only_and_order(self):
+        self.assertEqual(self.execute("mail", "defense", "event", "daily"), 0)
+        self.assertEqual(self.order, ["mail", "event", "defense", "daily"])
+        self.ui.route.assert_not_called()
+
+    def test_failed_event_blocks_defense_but_not_arena_or_daily(self):
+        self.tickets = 3
+        self.actions["event"] = Mock(side_effect=Stop("无法核对活动关卡"))
+        self.assertEqual(self.execute("arena", "event", "defense", "daily"), 1)
+        self.assertEqual(self.order, ["fight", "fight", "fight", "daily"])
+        self.assertIn("活动未完成，保留体力", self.log)
+
+    def test_zero_event_cap_avoids_a_trip_unless_defense_is_pending(self):
+        self.tickets = 2
+        self.args.event_cap = 0
+        self.assertEqual(self.execute("arena", "event", "daily"), 0)
+        self.assertEqual(self.order, ["fight", "fight", "event", "daily"])
+        self.ui.route.assert_called_once_with("arena.open")
+        self.order.clear()
+        self.tickets = 2
+        self.assertEqual(self.execute("arena", "event", "defense", "daily"), 0)
+        self.assertEqual(self.order, ["fight", "event", "defense", "fight", "daily"])
+
+    def test_unexpected_ticket_change_blocks_next_sortie(self):
+        self.tickets = 2
+        self.actions["mail"] = lambda *_: setattr(self, "tickets", 0)
+        self.assertEqual(self.execute("arena", "mail", "daily"), 1)
+        self.assertEqual(self.order, ["fight", "daily"])
+        self.assertIn("重返竞技场时票券变化异常", self.log)
+
+    def test_result_timeout_never_resubmitted(self):
+        def timeout(ui, args):
+            ui.inflight = True
+            raise ScreenTimeout("未看到结算")
+
+        self.fight.side_effect = timeout
+        self.assertEqual(self.execute("arena", "mail", "daily"), 1)
+        self.fight.assert_called_once()
+        self.assertEqual(self.order, ["mail", "daily"])
+
+    def test_opponent_changed_does_not_use_a_break(self):
+        def fight(ui, args):
+            if self.fight.call_count == 1:
+                return False
+            return self.battle(ui, args)
+
+        self.fight.side_effect = fight
+        self.tickets = 2
+        self.assertEqual(self.execute("arena", "mail"), 0)
+        self.assertEqual(self.fight.call_count, 3)
+        self.assertEqual(self.order, ["fight", "mail", "fight"])
+
+    def test_timer_unreadable_after_a_confirmed_battle(self):
+        self.ui.read.side_effect = None
+        self.ui.read.return_value = ""
+        self.tickets = 2
+        self.assertEqual(self.execute("arena", "cafe"), 0)
+        self.assertEqual(self.order, ["fight", "cafe", "fight"])
+
+    def test_no_tickets_in_bounty_returns_directly_to_campaign(self):
+        self.tickets = 2
+        self.actions["bounty"] = bounty
+        self.ui.remaining.side_effect = lambda _, name, box: self.tickets if name == "arena" else 0
+        self.assertEqual(self.execute("arena", "bounty"), 0)
+        self.assertEqual(self.order, ["fight", "fight"])
+        self.assertEqual([c.args[0] for c in self.ui.back_to_campaign.call_args_list], ["arena", "bounty"])
+        self.ui.lobby.assert_called_once_with("arena")
+
+    def test_campaign_navigation_from_both_pages(self):
+        self.ui.wait.return_value = ("campaign", None)
+        UI.open_campaign(self.ui)
+        self.ui.route.assert_not_called()
+        self.ui.wait.return_value = ("home", None)
+        UI.open_campaign(self.ui)
+        self.ui.route.assert_called_once_with("common.campaign")
+        UI.back_to_campaign(self.ui, "bounty_list")
+        self.assertEqual([c.args[2] for c in self.ui.travel.call_args_list], ["bounty", "campaign"])
+
+    def test_direct_arena_call_stays_until_empty(self):
+        self.tickets = 2
+        session = ArenaSession()
+        self.assertIsNone(arena(self.ui, self.args, session=session))
+        self.assertEqual((session.tickets, session.battles, session.breaks), (0, 2, 0))
+        self.ui.route.assert_called_once_with("arena.open")
+
+    def test_confirmed_sortie_checks_skip_and_waits_for_ticket_verification(self):
+        self.ui.wait.side_effect = [
+            ("arena_party", "party"),
+            ("arena_skip", "checked"),
+            ("arena_win", "win"),
+        ]
+        self.ui.has.side_effect = lambda _, name: name == "arena_skip_label"
+        self.assertTrue(fight(self.ui, self.args))
+        self.ui.travel.assert_called_once_with("arena", (739, 548), "arena_opponent")
+        self.ui.press.assert_called_once_with("party", "arena_skip_label", (1126, 604))
+        self.assertEqual(
+            self.ui.confirm.call_args_list,
+            [call("arena_opponent", (641, 572)), call("arena_sortie", (1168, 670))],
+        )
+        self.ui.accept.assert_called_once_with("win", "arena_win", (644, 529))
+        self.assertTrue(self.ui.inflight)
+
+    def test_rank_change_clears_submission_flag(self):
+        self.ui.wait.side_effect = [("arena_party", "party"), ("arena_changed", "changed")]
+        self.ui.has.side_effect = lambda _, name: name == "arena_skip"
+        self.assertFalse(fight(self.ui, self.args))
+        self.ui.press.assert_not_called()
+        self.ui.accept.assert_called_once_with("changed", "arena_changed", (640, 505))
+        self.assertFalse(self.ui.inflight)
+
+    def test_missing_skip_option_prevents_sortie(self):
+        with self.assertRaisesRegex(Stop, "跳过对抗赛"):
+            fight(self.ui, self.args)
+        self.ui.confirm.assert_called_once_with("arena_opponent", (641, 572))
 
     def test_timer_and_description(self):
         self.ui.has.side_effect = None
