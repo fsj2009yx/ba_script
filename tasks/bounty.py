@@ -3,13 +3,14 @@ from services.stages import highest_starred, wait_stage
 from services.sweep import confirm_sweep, wait_sweep_amount
 
 
-def bounty(ui, args):
-    ui.route("common.campaign")
+def bounty(ui, args, *, return_to_campaign=False):
+    leave = ui.back_to_campaign if return_to_campaign else ui.lobby
+    ui.open_campaign()
     ui.route("bounty.open")
     _, frame = ui.wait("bounty")
     tickets = ui.remaining(frame, "bounty", (152, 88, 197, 116))
     if tickets == 0:
-        ui.lobby("bounty")
+        leave("bounty")
         return "悬赏券已清零"
     ui.press(frame, "bounty", (907, 195 + 122 * (args.bounty_area - 1)))
     _, frame = ui.wait("bounty_list")
@@ -32,4 +33,4 @@ def bounty(ui, args):
     if remaining != 0:
         raise Stop(f"悬赏券剩余 {remaining} 张。")
     LOG.info("悬赏通缉共扫荡 %d 次。", tickets)
-    ui.lobby("bounty_list")
+    leave("bounty_list")

@@ -172,10 +172,22 @@ class UI(Vision):
                 self.travel("companion", (1237, 23), "home", "companion_prompt", back=True)
         raise Stop("返回大厅时重复进入同行实习。")
 
-    def lobby(self, state):
+    def open_campaign(self):
+        """穿插任务可从业务区继续，异常恢复后则从大厅重新打开。"""
+        state, frame = self.wait("home", "campaign", settle=0)
+        return frame if state == "campaign" else self.route("common.campaign")
+
+    def back_to_campaign(self, state):
         while state in CAMPAIGN_PARENTS:
             parent = CAMPAIGN_PARENTS[state]
             self.travel(state, (56, 36), parent, back=True)
             state = parent
+        if state != "campaign":
+            raise Stop(f"未知的业务区返回路径 {state}")
+
+    def lobby(self, state):
+        if state in CAMPAIGN_PARENTS:
+            self.back_to_campaign(state)
+            state = "campaign"
         self.travel(state, (56, 36), *HOME_STATES, back=True)
         return self.home()
