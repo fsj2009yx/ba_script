@@ -11,7 +11,7 @@ from core.common import ScreenTimeout, Stop
 from core.fallback import Routes
 from core.navigator import UI
 from services.stages import detail_number, read_event_rows
-from tasks.event import event_detail_stars
+from tasks.event import event_detail_stars, open_event_stage
 from tools.extract_routes import completed_runs
 
 
@@ -59,6 +59,33 @@ class NavigationTests(unittest.TestCase):
             self.assertEqual(event_detail_stars(f), 3)
             f.pixels[385:414, 153:178] = 0
             self.assertEqual(event_detail_stars(f), 2)
+
+    def test_event_navigation_does_not_depend_on_strategy_weights(self):
+        frame = self.frame("event_quests", "row_12")
+        point = self.ui.routes.point("event.12")
+        with (
+            patch.object(self.ui, "wait", return_value=("event_quests", frame)),
+            patch.object(self.ui, "route") as route,
+            patch.object(self.ui, "press") as press,
+            patch("tasks.event.wait_stage") as verify,
+        ):
+            open_event_stage(self.ui, 12, None, point)
+            route.assert_called_once_with("event.12")
+            press.assert_not_called()
+            for stage, target in [(9, point), (12, (1124, 480))]:
+                open_event_stage(self.ui, stage, None, target)
+                press.assert_called_with(frame, "event_quests", target)
+                verify.assert_called_with(self.ui, "event_detail", stage)
+            route.assert_called_once()
+
+    def test_missing_calibrated_route_falls_back_to_ocr(self):
+        frame = self.frame("event_quests", "row_10", "row_11", "row_12")
+        detected = [([(0, 0), (0, 60)], "9", 0.99)]
+        with (
+            patch.dict(self.ui.routes.paths, clear=True),
+            patch.object(self.ui, "ocr", return_value=(detected, None)),
+        ):
+            self.assertEqual(read_event_rows(self.ui, frame), [(165, 9)])
 
     def test_ocr_exception_does_not_bypass_confirmation(self):
         with patch.object(self.ui, "_engine", side_effect=RuntimeError("inference")):

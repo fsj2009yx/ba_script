@@ -7,6 +7,7 @@ from core.common import ScreenTimeout, Stop
 from core.ocr import crop
 
 DETAIL_STAGE_NUMBER = (141, 196, 188, 235)
+EVENT_TEMPLATE_STAGES = (10, 11, 12)
 
 
 def starred_rows(ui, frame, state):
@@ -57,11 +58,17 @@ def choose_stage(ui, state, requested=0):
     return None, frame
 
 
+def event_row_matches(ui, frame, stage):
+    """模板和校准路径都存在时，才能使用预设坐标。"""
+    row = f"row_{stage}"
+    return row in ui.anchors and f"event.{stage}" in ui.routes.paths and ui.has(frame, row)
+
+
 def read_event_rows(ui, frame):
-    if all(ui.has(frame, f"row_{n}") for n in (10, 11, 12)):
+    if all(event_row_matches(ui, frame, n) for n in EVENT_TEMPLATE_STAGES):
         # 同一张图上三个独立数字模板均吻合，可省去整列文本检测。
         entries = []
-        for n in (10, 11, 12):
+        for n in EVENT_TEMPLATE_STAGES:
             _, y = ui.routes.point(f"event.{n}")
             raw = ui.read(frame, (707, y - 31, 756, y + 2))
             if raw != str(n):
@@ -84,7 +91,7 @@ def detail_number(ui, frame):
         value = ui.number(frame, DETAIL_STAGE_NUMBER)
     except Stop:
         value = None
-    matches = [n for n in (10, 11, 12) if ui.has(frame, f"detail_{n}")]
+    matches = [n for n in EVENT_TEMPLATE_STAGES if ui.has(frame, f"detail_{n}")]
     if not matches and ui.has(frame, "bounty_ten"):
         matches = [10]
     if len(matches) == 1:

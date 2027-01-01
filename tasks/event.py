@@ -4,7 +4,7 @@ import cv2
 
 from core.common import LOG, ScreenTimeout, Stop
 from core.ocr import crop
-from services.stages import choose_stage, detail_number, read_event_rows, wait_stage
+from services.stages import choose_stage, detail_number, event_row_matches, read_event_rows, wait_stage
 from services.sweep import stage_price, sweep_ap_stage
 from strategies.fixed import EVENT_SWEEPS_PER_STAGE
 from strategies.plan import allocate
@@ -61,7 +61,7 @@ def open_event_stage(ui, stage, current, point):
             raise Stop(f"无法重新定位活动第 {stage:02d} 关。")
         _, point = selected
     path = f"event.{stage}"
-    if stage in EVENT_WEIGHTED_STAGES and ui.has(frame, f"row_{stage}") and point == ui.routes.point(path):
+    if event_row_matches(ui, frame, stage) and point == ui.routes.point(path):
         ui.route(path)
     else:
         ui.press(frame, "event_quests", point)
