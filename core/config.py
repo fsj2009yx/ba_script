@@ -9,6 +9,13 @@ from typing import ClassVar
 from .common import LOG, ROOT, Stop
 
 EVENT_STAGE_COUNT = 3
+OPTION_LIMITS = {
+    "reserve_ap": (0, 999),
+    "event_stage": (0, 99),
+    "event_cap": (0, 99),
+    "bounty_area": (1, 5),
+    "arena_row": (1, 3),
+}
 
 
 @dataclass(frozen=True)
@@ -21,6 +28,15 @@ class Recovery:
     max_same_screen_actions: int
     focus_timeout: int
     continue_on_failure: bool
+
+
+@dataclass(frozen=True)
+class Defaults:
+    reserve_ap: int = 0
+    event_stage: int = 0
+    event_cap: int | None = None
+    bounty_area: int = 1
+    arena_row: int = 3
 
 
 @dataclass(frozen=True)
@@ -44,6 +60,7 @@ type Strategy = FixedStrategy | WeightedStrategy
 class AppConfig:
     recovery: Recovery
     strategies: tuple[Strategy, ...]
+    defaults: Defaults = Defaults()
 
 
 def _check_table(table, label, required, optional=()):
@@ -59,6 +76,10 @@ def _integer(label, value, minimum, maximum):
     if type(value) is not int or not minimum <= value <= maximum:
         raise ValueError(f"{label} 需要 {minimum} 至 {maximum} 之间的整数，实际收到 {value!r}")
     return value
+
+
+def option_value(name, value):
+    return _integer(name, value, *OPTION_LIMITS[name])
 
 
 def _recovery(table):
@@ -113,8 +134,12 @@ def load(path=ROOT / "config.toml") -> AppConfig:
     try:
         with Path(path).open("rb") as f:
             config = tomllib.load(f)
-        _check_table(config, "配置", {"recovery"}, {"strategy", "strategies"})
+        _check_table(config, "配置", {"recovery"}, {"defaults", "strategy", "strategies"})
         recovery = _recovery(config["recovery"])
+        defaults = config.get("defaults", {})
+        _check_table(defaults, "defaults", (), OPTION_LIMITS)
+        for name, value in defaults.items():
+            option_value(name, value)
 
         rows = config.get("strategies")
         if "strategy" in config:
@@ -126,6 +151,6 @@ def load(path=ROOT / "config.toml") -> AppConfig:
         strategies = tuple(_strategy(i, row) for i, row in enumerate(rows, start=1))
         if "strategy" in config:
             LOG.warning("%s 正在使用旧版策略配置，请迁移至 [[strategies]]。", path)
-        return AppConfig(recovery, strategies)
+        return AppConfig(recovery, strategies, Defaults(**defaults))
     except (OSError, ValueError) as e:
         raise Stop(f"配置错误 {path}，{e}") from e

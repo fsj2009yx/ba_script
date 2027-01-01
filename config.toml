@@ -1,3 +1,11 @@
+# 命令行显式传入的值优先。删除某一行可恢复程序默认值。
+[defaults]
+reserve_ap = 0      # 0 至 999，活动和据点防御共同预留的体力
+event_stage = 0     # 0 表示按策略选关，1 至 99 只扫指定关卡
+# event_cap = 8     # 注释掉表示不限，0 跳过活动，最多 99 次
+bounty_area = 1     # 悬赏区域 1 至 5，1 为公路
+arena_row = 3       # 竞技场对手所在行，1 至 3
+
 [recovery]
 ocr_retries = 2           # 数字识别、坐标操作和任务的额外重试次数均为 0 至 5
 coordinate_retries = 1

@@ -16,7 +16,7 @@ import win32gui
 
 from core.capture import Client
 from core.common import LOG, ROOT, Stop
-from core.config import load
+from core.config import load, option_value
 from core.logger import init_logging, save_frame
 from core.navigator import UI
 from core.window import KERNEL32
@@ -26,12 +26,12 @@ from tasks.base import STEPS
 from tasks.runner import describe_steps, run_steps
 
 
-def bounded_int(minimum, maximum):
+def bounded_int(name):
     def parse(value):
-        number = int(value)
-        if not minimum <= number <= maximum:
-            raise argparse.ArgumentTypeError(f"应在 {minimum} 至 {maximum} 之间")
-        return number
+        try:
+            return option_value(name, int(value))
+        except ValueError as error:
+            raise argparse.ArgumentTypeError(str(error)) from error
 
     return parse
 
@@ -47,27 +47,24 @@ def parse_args(argv=None):
         parser.error(str(error))
     catalog = build_catalog(config.strategies)
     parser.epilog = "体力策略（按配置顺序编号）\n" + strategy_menu(catalog)
-    parser.set_defaults(catalog=catalog, recovery=config.recovery)
+    parser.set_defaults(catalog=catalog, recovery=config.recovery, **vars(config.defaults))
     parser.add_argument(
         "--only", nargs="+", choices=[key for key, _, _ in STEPS], help="只执行所列模块，仍按日常顺序运行"
     )
     parser.add_argument("--ap-strategy", choices=tuple(catalog), help="预选体力策略，编号见下方列表")
-    parser.add_argument(
-        "--event-stage",
-        type=bounded_int(0, 99),
-        default=0,
-        help="单独扫荡指定活动关卡，0 表示选择活动倒数三关",
-    )
-    parser.add_argument(
-        "--event-cap", type=bounded_int(0, 99), help="限制活动总扫荡次数，默认按所选体力策略执行"
-    )
-    parser.add_argument("--reserve-ap", type=bounded_int(0, 999), default=0, help="预留行动点，默认 0")
-    parser.add_argument(
-        "--bounty-area", type=bounded_int(1, 5), default=1, help="悬赏共享票券投向第几个区域，默认 1 公路"
-    )
-    parser.add_argument(
-        "--arena-row", type=bounded_int(1, 3), default=3, help="默认挑战竞技场列表第 3 个对手"
-    )
+    options = {
+        "event_stage": "只扫指定活动关卡，0 表示按策略选关",
+        "event_cap": "活动总次数上限，0 表示跳过活动",
+        "reserve_ap": "预留行动点",
+        "bounty_area": "悬赏区域，1 为公路",
+        "arena_row": "挑战竞技场列表中的第几名对手",
+    }
+    for name, description in options.items():
+        value = getattr(config.defaults, name)
+        default = "不限" if value is None else value
+        parser.add_argument(
+            "--" + name.replace("_", "-"), type=bounded_int(name), help=f"{description}，默认 {default}"
+        )
     parser.add_argument("--window", help="游戏窗口的标题或唯一标题片段")
     parser.add_argument("--record", action="store_true", help="本地记录脚本输入及操作前后画面")
     parser.add_argument("--dry-run", action="store_true", help="只验证大厅和显示执行顺序，不发送输入")
