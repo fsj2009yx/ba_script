@@ -6,7 +6,7 @@ from itertools import pairwise
 from pathlib import Path
 from typing import ClassVar
 
-from .common import ROOT, Stop
+from .common import LOG, ROOT, Stop
 
 EVENT_STAGE_COUNT = 3
 
@@ -38,6 +38,12 @@ class WeightedStrategy:
 
 
 type Strategy = FixedStrategy | WeightedStrategy
+
+
+@dataclass(frozen=True)
+class AppConfig:
+    recovery: Recovery
+    strategies: tuple[Strategy, ...]
 
 
 def _check_table(table, label, required, optional=()):
@@ -103,17 +109,23 @@ def _legacy_rows(table):
     ]
 
 
-def load(path=ROOT / "config.toml"):
+def load(path=ROOT / "config.toml") -> AppConfig:
     try:
         with Path(path).open("rb") as f:
             config = tomllib.load(f)
-        _check_table(config, "配置", {"recovery", "strategy"})
+        _check_table(config, "配置", {"recovery"}, {"strategy", "strategies"})
         recovery = _recovery(config["recovery"])
-        rows = _legacy_rows(config["strategy"])
-        fixed, weighted = (_strategy(i, row) for i, row in enumerate(rows, start=1))
-        return recovery, fixed.per_stage, dict(reversed(weighted.stage_weights))
+
+        rows = config.get("strategies")
+        if "strategy" in config:
+            if rows is not None:
+                raise ValueError("旧版 [strategy.*] 与 [[strategies]] 不能同时使用")
+            rows = _legacy_rows(config["strategy"])
+        if not isinstance(rows, list) or not rows:
+            raise ValueError("请至少配置一项 [[strategies]]")
+        strategies = tuple(_strategy(i, row) for i, row in enumerate(rows, start=1))
+        if "strategy" in config:
+            LOG.warning("%s 正在使用旧版策略配置，请迁移至 [[strategies]]。", path)
+        return AppConfig(recovery, strategies)
     except (OSError, ValueError) as e:
         raise Stop(f"配置错误 {path}，{e}") from e
-
-
-RECOVERY, FIXED, WEIGHTS = load()

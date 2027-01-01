@@ -2,7 +2,7 @@
 
 在游戏大厅启动。--dry-run 检查界面和执行顺序，--only 用于选跑模块。
 战术对抗赛优先开战，冷却期间穿插其它日常，资源入账后再分配体力。
-启动时选择活动倒数三关各扫荡四次，或按 1:1:2 优先分配体力，余量用于最高三星据点防御。
+启动时按 config.toml 的顺序选择体力策略，活动余量用于最高三星据点防御。
 扫荡用 F 打开确认，Enter 确认与结算，Esc 返回，活动详情可用左方向键切关。
 工作任务的领取放在最后。
 界面模板和匹配区域位于assets/ba_ui.npz。
@@ -16,7 +16,7 @@ import win32gui
 
 from core.capture import Client
 from core.common import LOG, ROOT, Stop
-from core.config import FIXED, RECOVERY, WEIGHTS, FixedStrategy, WeightedStrategy
+from core.config import load
 from core.logger import init_logging, save_frame
 from core.navigator import UI
 from core.window import KERNEL32
@@ -38,14 +38,16 @@ def bounded_int(minimum, maximum):
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(
-        description="蔚蓝档案 Windows 客户端日常。启动时选择活动和据点防御的体力分配策略。",
+        description="蔚蓝档案 Windows 客户端日常。命令行选项优先于 config.toml。",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    catalog = build_catalog((
-        FixedStrategy("日常定量", FIXED),
-        WeightedStrategy("活动优先", tuple(sorted(WEIGHTS.items()))),
-    ))
+    try:
+        config = load()
+    except Stop as error:
+        parser.error(str(error))
+    catalog = build_catalog(config.strategies)
     parser.epilog = "体力策略（按配置顺序编号）\n" + strategy_menu(catalog)
-    parser.set_defaults(catalog=catalog)
+    parser.set_defaults(catalog=catalog, recovery=config.recovery)
     parser.add_argument(
         "--only", nargs="+", choices=[key for key, _, _ in STEPS], help="只执行所列模块，仍按日常顺序运行"
     )
@@ -99,9 +101,9 @@ def main(argv=None):
                 args.reserve_ap,
                 args.event_cap if args.event_cap is not None else "不限",
             )
-        client = Client(args.window, focus_timeout=0 if args.dry_run else RECOVERY.focus_timeout)
+        client = Client(args.window, focus_timeout=0 if args.dry_run else args.recovery.focus_timeout)
         client.focus(allow_switch=not args.dry_run)
-        ui = UI(client, RECOVERY)
+        ui = UI(client, args.recovery)
         if args.dry_run:
             frame = ui.wait("home", timeout=5, dismiss=False)[1]
             ap, limit = ui.ratio(frame, AP_HOME)

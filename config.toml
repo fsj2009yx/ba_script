@@ -1,16 +1,22 @@
 [recovery]
-ocr_retries = 2
+ocr_retries = 2           # 数字识别、坐标操作和任务的额外重试次数均为 0 至 5
 coordinate_retries = 1
 task_retries = 2
-page_timeout = 12
-loading_timeout = 30
-max_same_screen_actions = 3
-focus_timeout = 60
-continue_on_failure = true
+page_timeout = 12         # 页面等待时间，单位为秒
+loading_timeout = 30      # 切换页面时的加载超时，单位为秒
+max_same_screen_actions = 3  # 同一画面连续操作上限
+focus_timeout = 60        # 等待重新聚焦的秒数，0 表示不等待
+continue_on_failure = true  # 可恢复的任务失败后继续其他任务
 
-[strategy.fixed]
-per_stage = 4
+# 每段 [[strategies]] 是一个菜单选项，按顺序从 1 编号。
+# 复制一整段追加到末尾即可增加选项。重排后请核对 --ap-strategy 的编号。
+[[strategies]]
+name = "日常定量"
+kind = "fixed"
+per_stage = 4            # 活动倒数三关，每关最多扫荡 1 至 99 次
 
-[strategy.weighted]
-stages = [10, 11, 12]
-weights = [1, 1, 2]
+[[strategies]]
+name = "活动优先"
+kind = "weighted"
+stages = [10, 11, 12]    # 预期的活动倒数三关，连续且从低到高
+weights = [1, 1, 2]      # 与关号一一对应，每个权重为 1 至 99 的整数
