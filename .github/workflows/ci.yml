@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline-tests:
+    name: Windows x64 / Python 3.12
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.10.9"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Create Python environment
+        run: uv venv --python 3.12
+
+      # uv.lock 记录了清华镜像的下载地址。CI 从 PyPI 安装，保留锁定的版本和哈希。
+      - name: Check lockfile and export dependencies
+        run: uv export --locked --quiet --output-file "$env:RUNNER_TEMP\requirements.txt"
+
+      - name: Install locked dependencies
+        run: uv pip sync --require-hashes --no-build "$env:RUNNER_TEMP\requirements.txt"
+
+      - name: Check installed dependencies
+        run: uv pip check
+
+      - name: Validate config.toml and CLI
+        run: .\.venv\Scripts\python.exe .\ba_daily.py --help
+
+      - name: Run offline tests
+        run: .\.venv\Scripts\python.exe -m unittest discover -s tests -t . -p "test_*.py" -v
