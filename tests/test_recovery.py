@@ -1,19 +1,20 @@
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock
 
 from core.common import FocusLost, ScreenTimeout
-from core.config import RECOVERY
 from core.recovery import recover_home
 from tasks.runner import run_steps
+from tests.settings import RECOVERY
 
 
 class RunnerTests(unittest.TestCase):
     def setUp(self):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.ui = Mock(fallbacks=0, ocr_failures=0)
+        self.ui = Mock(fallbacks=0, ocr_failures=0, recovery=RECOVERY)
         self.ui.client.last = None
         self.ui.wait.return_value = ("home", Mock())
         self.args = Mock(log_dir=Path(temp.name), ap_strategy="2")
@@ -29,6 +30,15 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(error.call_count, RECOVERY.task_retries + 1)
         defense.assert_not_called()
         daily.assert_called_once()
+
+    def test_injected_recovery_controls_retries_and_continuation(self):
+        self.ui.recovery = replace(RECOVERY, task_retries=0, continue_on_failure=False, loading_timeout=7)
+        failed = Mock(side_effect=ScreenTimeout("ocr"))
+        daily = Mock()
+        self.assertEqual(self.run_tasks(("event", failed), ("daily", daily)), 1)
+        failed.assert_called_once()
+        daily.assert_not_called()
+        self.assertEqual(self.ui.wait.call_args.kwargs["timeout"], 7)
 
     def test_recover_then_succeed(self):
         action = Mock(side_effect=[ScreenTimeout("ocr"), None])

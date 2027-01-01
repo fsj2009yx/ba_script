@@ -4,7 +4,6 @@ import time
 from collections import deque
 
 from core.common import LOG, FocusLost, Stop
-from core.config import RECOVERY
 from core.logger import save_frame
 from core.recovery import recover_home
 from core.window import WindowError
@@ -47,7 +46,8 @@ def execute_task(ui, args, stamp, step, stats, *, next_task=None):
     key, label, action = step
     back_to_campaign = key == "bounty" and next_task == "arena"
     before = ui.fallbacks
-    for attempt in range(RECOVERY.task_retries + 1):
+    retries = ui.recovery.task_retries
+    for attempt in range(retries + 1):
         LOG.info("开始 %s (%s)", label, key)
         ui.inflight = False
         ui.journal = None
@@ -102,11 +102,11 @@ def execute_task(ui, args, stamp, step, stats, *, next_task=None):
                 pending
                 or ui.inflight
                 or isinstance(exc, UncertainSweep)
-                or attempt == RECOVERY.task_retries
+                or attempt == retries
             ):
                 LOG.error("%s 未完成 %s", label, exc)
                 return "失败"
-            LOG.info("重新执行 %s，重试 %d/%d。", label, attempt + 1, RECOVERY.task_retries)
+            LOG.info("重新执行 %s，重试 %d/%d。", label, attempt + 1, retries)
 
 
 def run_steps(ui, args, stamp, steps):
@@ -144,7 +144,7 @@ def run_steps(ui, args, stamp, steps):
             results[label] = result
             if result == "失败":
                 event_failed |= key == "event"
-                if not RECOVERY.continue_on_failure:
+                if not ui.recovery.continue_on_failure:
                     break
         return int("失败" in results.values())
     finally:

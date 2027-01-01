@@ -6,11 +6,12 @@ from core.common import Stop
 from services.rewards import read_pyroxene
 from tasks.missions import PROGRESS_BOX, claim_milestone
 from tasks.runner import run_steps
+from tests.settings import RECOVERY
 
 
 class MilestoneTests(unittest.TestCase):
     def setUp(self):
-        self.ui = Mock(inflight=False, fallbacks=0, ocr_failures=0)
+        self.ui = Mock(inflight=False, fallbacks=0, ocr_failures=0, recovery=RECOVERY)
         self.ui.client.active_time.side_effect = itertools.count()
         self.ui.client.last = None
         self.ui.wait.return_value = ("daily", Mock())

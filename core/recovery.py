@@ -1,7 +1,6 @@
 """只在明确识别出的页面上按 Esc。加载、未知弹窗和失焦不发送输入。"""
 
 from .common import LOG, Stop
-from .config import RECOVERY
 
 HOME_STATES = ("home", "companion_prompt", "companion")
 
@@ -38,13 +37,13 @@ BACK_STATES = (
 def recover_home(ui):
     previous, repeats = None, 0
     for _ in range(9):
-        state, frame = ui.wait(*HOME_STATES, *BACK_STATES, timeout=RECOVERY.loading_timeout)
+        state, frame = ui.wait(*HOME_STATES, *BACK_STATES, timeout=ui.recovery.loading_timeout)
         if state in HOME_STATES:
             ui.home()
             LOG.info("已恢复到大厅。")
             return
         repeats = repeats + 1 if previous == state else 1
-        if repeats > RECOVERY.max_same_screen_actions:
+        if repeats > ui.recovery.max_same_screen_actions:
             raise Stop(f"返回大厅时连续停留在 {state}，停止输入。")
         previous = state
         ui.key(frame, state, "Esc", pause=1.0)

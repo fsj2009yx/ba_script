@@ -12,6 +12,7 @@ from tasks.arena import ArenaSession, arena, cooldown_seconds, fight
 from tasks.base import STEPS
 from tasks.bounty import bounty
 from tasks.runner import describe_steps, run_steps
+from tests.settings import RECOVERY
 
 
 class ArenaTests(unittest.TestCase):
@@ -32,7 +33,7 @@ class ArenaTests(unittest.TestCase):
             "daily": 20,
         }
         self.actions = {}
-        self.ui = Mock(ocr_failures=0, fallbacks=0)
+        self.ui = Mock(ocr_failures=0, fallbacks=0, recovery=RECOVERY)
         self.ui.client.active_time.side_effect = lambda: self.now
         self.ui.client.last = None
         self.ui.wait.return_value = ("arena", object())
