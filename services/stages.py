@@ -44,13 +44,17 @@ def highest_starred(ui, frame, list_state):
 def choose_stage(ui, state, requested=0):
     _, frame = ui.wait(state)
     ui.scroll(frame, state, (984, 469), -18)
-    for _ in range(8):
+    previous = None
+    for _ in range(99 if state == "event_quests" else 8):
         _, frame = ui.wait(state)
-        rows = (
-            [(stage, (1124, y)) for y, stage in read_event_rows(ui, frame)]
-            if state == "event_quests"
-            else starred_rows(ui, frame, state)
-        )
+        if state == "event_quests":
+            entries = read_event_rows(ui, frame, requested=requested)
+            rows = [(stage, (1124, y)) for y, stage in entries]
+            if rows == previous:
+                break  # 已到列表顶部或滚动无效
+            previous = rows
+        else:
+            rows = starred_rows(ui, frame, state)
         choices = [row for row in rows if not requested or row[0] == requested]
         if choices:
             return max(choices), frame
@@ -64,8 +68,11 @@ def event_row_matches(ui, frame, stage):
     return row in ui.anchors and f"event.{stage}" in ui.routes.paths and ui.has(frame, row)
 
 
-def read_event_rows(ui, frame):
-    if all(event_row_matches(ui, frame, n) for n in EVENT_TEMPLATE_STAGES):
+def read_event_rows(ui, frame, *, requested=0):
+    # 三个模板都匹配时，屏幕上还可能显示第 9 关。找其他关号须读取整列。
+    if (not requested or requested in EVENT_TEMPLATE_STAGES) and all(
+        event_row_matches(ui, frame, n) for n in EVENT_TEMPLATE_STAGES
+    ):
         # 同一张图上三个独立数字模板均吻合，可省去整列文本检测。
         entries = []
         for n in EVENT_TEMPLATE_STAGES:

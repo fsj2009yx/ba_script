@@ -79,6 +79,56 @@ class NavigationTests(unittest.TestCase):
                 verify.assert_called_with(self.ui, "event_detail", stage)
             route.assert_called_once()
 
+    def test_templates_for_last_three_do_not_hide_nine(self):
+        frame = self.frame("event_quests", "row_10", "row_11", "row_12")
+        detected = [([(0, 50), (0, 126)], "09", 0.99)]
+        with patch.object(self.ui, "ocr", return_value=(detected, None)):
+            self.assertEqual(read_event_rows(self.ui, frame, requested=9), [(187, 9)])
+
+    def test_find_stage_across_pages_uses_new_frame_and_verifies_number(self):
+        ui = Mock(anchors={})
+        first, second = self.frame(), self.frame()
+        ui.wait.side_effect = [("event_quests", f) for f in (first, first, second)]
+        with (
+            patch("services.stages.read_event_rows", side_effect=[[(300, 12)], [(410, 7)]]),
+            patch("tasks.event.wait_stage") as verify,
+        ):
+            open_event_stage(ui, 7, 12, (1124, 300))
+        ui.travel.assert_called_once()
+        self.assertEqual([c.args[-1] for c in ui.scroll.call_args_list], [-18, 3])
+        self.assertIs(ui.press.call_args.args[0], second)
+        self.assertEqual(ui.press.call_args.args[2], (1124, 410))
+        verify.assert_called_once_with(ui, "event_detail", 7)
+
+    def test_unavailable_weighted_stage_stops_at_top(self):
+        ui = Mock()
+        ui.wait.return_value = ("event_quests", self.frame())
+        with (
+            patch("services.stages.read_event_rows", return_value=[(300, 10)]),
+            self.assertRaisesRegex(Stop, "第 09 关"),
+        ):
+            open_event_stage(ui, 9, None, None)
+        self.assertEqual(ui.scroll.call_count, 2)
+        ui.press.assert_not_called()
+        ui.route.assert_not_called()
+
+    def test_adjacent_stage_shortcut_and_fallback(self):
+        ui = Mock(anchors={})
+        frame = self.frame("event_detail")
+        ui.wait.return_value = ("event_detail", frame)
+        with (
+            patch("tasks.event.wait_stage", side_effect=[None, ScreenTimeout(), None]) as verify,
+            patch("tasks.event.detail_number", return_value=10),
+            patch("tasks.event.choose_stage", return_value=((9, (1124, 187)), self.frame())) as find,
+        ):
+            open_event_stage(ui, 9, 10, None)
+            ui.key.assert_called_once_with(frame, "event_detail", "Left")
+            find.assert_not_called()
+            open_event_stage(ui, 9, 10, None)
+            find.assert_called_once_with(ui, "event_quests", 9)
+            ui.press.assert_called_once()
+            verify.assert_called_with(ui, "event_detail", 9)
+
     def test_missing_calibrated_route_falls_back_to_ocr(self):
         frame = self.frame("event_quests", "row_10", "row_11", "row_12")
         detected = [([(0, 0), (0, 60)], "9", 0.99)]

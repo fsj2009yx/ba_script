@@ -49,14 +49,16 @@ def open_event_stage(ui, stage, current, point):
                 raise
         else:
             return
-    if current is None:
-        _, frame = ui.wait("event_quests")
-    else:
+    if current is not None:
         ui.travel("event_detail", (1128, 140), "event_quests", back=True)
+        point = None  # 返回列表后滚动位置可能变化
+    if point is None:
         selected, frame = choose_stage(ui, "event_quests", stage)
-        if selected is None:
-            raise Stop(f"无法重新定位活动第 {stage:02d} 关。")
+        if selected is None or selected[0] != stage:
+            raise Stop(f"未定位到活动第 {stage:02d} 关。")
         _, point = selected
+    else:
+        _, frame = ui.wait("event_quests")
     path = f"event.{stage}"
     if event_row_matches(ui, frame, stage) and point == ui.routes.point(path):
         ui.route(path)
