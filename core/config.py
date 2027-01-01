@@ -1,9 +1,14 @@
-"""配置在第一次使用时读取，参数错误在向游戏发送输入前报告。"""
+"""启动时读取并校验配置。策略按 TOML 中的定义顺序保存。"""
 
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
+from itertools import pairwise
+from pathlib import Path
+from typing import ClassVar
 
 from .common import ROOT, Stop
+
+EVENT_STAGE_COUNT = 3
 
 
 @dataclass(frozen=True)
@@ -18,31 +23,96 @@ class Recovery:
     continue_on_failure: bool
 
 
+@dataclass(frozen=True)
+class FixedStrategy:
+    name: str
+    per_stage: int
+    kind: ClassVar[str] = "fixed"
+
+
+@dataclass(frozen=True)
+class WeightedStrategy:
+    name: str
+    stage_weights: tuple[tuple[int, int], ...]  # 关号升序，每个关号与权重一起保存
+    kind: ClassVar[str] = "weighted"
+
+
+type Strategy = FixedStrategy | WeightedStrategy
+
+
+def _check_table(table, label, required, optional=()):
+    if not isinstance(table, dict):
+        raise ValueError(f"{label} 必须是表")
+    if missing := set(required) - table.keys():
+        raise ValueError(f"{label} 缺少字段 {', '.join(sorted(missing))}")
+    if unknown := table.keys() - set(required) - set(optional):
+        raise ValueError(f"{label} 请删除未知字段 {', '.join(sorted(unknown))}")
+
+
+def _integer(label, value, minimum, maximum):
+    if type(value) is not int or not minimum <= value <= maximum:
+        raise ValueError(f"{label} 需要 {minimum} 至 {maximum} 之间的整数，实际收到 {value!r}")
+    return value
+
+
+def _recovery(table):
+    _check_table(table, "recovery", {field.name for field in fields(Recovery)})
+    for name, value in table.items():
+        if name == "continue_on_failure":
+            if type(value) is not bool:
+                raise ValueError("recovery.continue_on_failure 必须为 true 或 false")
+            continue
+        minimum = 0 if name.endswith("retries") or name == "focus_timeout" else 1
+        maximum = 5 if name.endswith("retries") else 300
+        _integer(f"recovery.{name}", value, minimum, maximum)
+    return Recovery(**table)
+
+
+def _strategy(index, row):
+    label = f"第 {index} 项"
+    common = {"name", "kind"}
+    _check_table(row, label, common, {"per_stage", "stages", "weights"})
+    name = row["name"]
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError(f"{label} name 需要非空字符串")
+    if row["kind"] == FixedStrategy.kind:
+        _check_table(row, label, common | {"per_stage"})
+        return FixedStrategy(name.strip(), _integer(f"{label} per_stage", row["per_stage"], 1, 99))
+    if row["kind"] != WeightedStrategy.kind:
+        raise ValueError(f"{label} kind 必须为 fixed 或 weighted")
+    _check_table(row, label, common | {"stages", "weights"})
+    for key in ("stages", "weights"):
+        values = row[key]
+        if not isinstance(values, list) or len(values) != EVENT_STAGE_COUNT:
+            raise ValueError(f"{label} {key} 需要 {EVENT_STAGE_COUNT} 个正整数，实际收到 {values!r}")
+        for value in values:
+            _integer(f"{label} {key}", value, 1, 99)
+    stages = row["stages"]
+    if any(b != a + 1 for a, b in pairwise(stages)):
+        raise ValueError(f"{label} stages 需要连续递增的关卡号，实际收到 {stages!r}")
+    return WeightedStrategy(name.strip(), tuple(zip(stages, row["weights"], strict=True)))
+
+
+def _legacy_rows(table):
+    _check_table(table, "strategy", {"fixed", "weighted"})
+    _check_table(table["fixed"], "strategy.fixed", {"per_stage"})
+    _check_table(table["weighted"], "strategy.weighted", {"stages", "weights"})
+    return [
+        {"kind": "fixed", "name": "日常定量", **table["fixed"]},
+        {"kind": "weighted", "name": "活动优先", **table["weighted"]},
+    ]
+
+
 def load(path=ROOT / "config.toml"):
     try:
-        with path.open("rb") as f:
+        with Path(path).open("rb") as f:
             config = tomllib.load(f)
-        settings = Recovery(**config["recovery"])
-        for name, value in vars(settings).items():
-            if name == "continue_on_failure":
-                if type(value) is not bool:
-                    raise ValueError(name)
-                continue
-            minimum = 0 if name.endswith("retries") or name == "focus_timeout" else 1
-            maximum = 5 if name.endswith("retries") else 300
-            if type(value) is not int or not minimum <= value <= maximum:
-                raise ValueError(name)
-        fixed = config["strategy"]["fixed"]["per_stage"]
-        weighted = config["strategy"]["weighted"]
-        stages, weights = weighted["stages"], weighted["weights"]
-        if (
-            stages != [10, 11, 12]
-            or len(weights) != 3
-            or any(type(n) is not int or not 1 <= n <= 99 for n in [fixed, *stages, *weights])
-        ):
-            raise ValueError("关卡、次数或权重")
-        return settings, fixed, dict(zip(reversed(stages), reversed(weights)))
-    except (OSError, ValueError, KeyError, TypeError) as e:
+        _check_table(config, "配置", {"recovery", "strategy"})
+        recovery = _recovery(config["recovery"])
+        rows = _legacy_rows(config["strategy"])
+        fixed, weighted = (_strategy(i, row) for i, row in enumerate(rows, start=1))
+        return recovery, fixed.per_stage, dict(reversed(weighted.stage_weights))
+    except (OSError, ValueError) as e:
         raise Stop(f"配置错误 {path}，{e}") from e
 
 
