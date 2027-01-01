@@ -8,10 +8,13 @@ from core.capture import Frame
 from services.sweep import submit_sweep
 from strategies.weighted import weighted_sweep_share
 from tasks.event import event_detail_stars
-from tests.settings import RECOVERY
+from tests.settings import CONFIG, RECOVERY
 
 
 class RegressionTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch("ba_daily.load", return_value=CONFIG))
+
     def test_command_line(self):
         args = ba.parse_args(["--only", "defense", "event", "--reserve-ap", "9", "--event-cap", "8"])
         selected = [step for step in ba.STEPS if step[0] in args.only]

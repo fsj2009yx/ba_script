@@ -7,6 +7,7 @@ from core.common import ROOT, ScreenTimeout
 from core.navigator import UI
 from core.vision import EVENT_COUNTDOWN_BOX
 from services.stages import DETAIL_STAGE_NUMBER
+from tests.settings import CONFIG
 
 
 def run():
@@ -39,6 +40,8 @@ def run():
         return original(self, frame, box, *args, **kwargs)
 
     with (
+        # 使用固定的测试关卡、重试次数和策略，避免个人配置跳过待测路径。
+        patch("ba_daily.load", return_value=CONFIG),
         patch.object(UI, "route", timeout_once),
         patch.object(UI, "read", fail_navigation),
         patch.object(UI, "numeric_text", fail_number),
