@@ -16,7 +16,7 @@ import win32gui
 
 from core.capture import Client
 from core.common import LOG, ROOT, Stop
-from core.config import load, option_value
+from core.config import BOUNTY_NAMES, load, option_value
 from core.logger import init_logging, save_frame
 from core.navigator import UI
 from core.window import KERNEL32
@@ -56,7 +56,7 @@ def parse_args(argv=None):
         "event_stage": "只扫指定活动关卡，0 表示按策略选关",
         "event_cap": "活动总次数上限，0 表示跳过活动",
         "reserve_ap": "预留行动点",
-        "bounty_area": "悬赏区域，1 为公路",
+        "bounty_area": "悬赏区域，" + "、".join(f"{i} {name}" for i, name in enumerate(BOUNTY_NAMES, 1)),
         "arena_row": "挑战竞技场列表中的第几名对手",
     }
     for name, description in options.items():
@@ -79,6 +79,8 @@ def main(argv=None):
     stamp = init_logging(args)
     steps = [step for step in STEPS if args.only is None or step[0] in args.only]
     LOG.info("操作拓扑 %s", describe_steps(steps, event_cap=args.event_cap))
+    if any(key == "bounty" for key, _, _ in steps):
+        LOG.info("悬赏通缉区域 %d，选择最高三星关。", args.bounty_area)
     mutex = KERNEL32.CreateMutexW(None, False, "Local\\BlueArchiveDailyScript")
     if not mutex:
         LOG.error("无法创建运行锁。")

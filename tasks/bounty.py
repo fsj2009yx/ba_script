@@ -1,4 +1,5 @@
 from core.common import LOG, Stop
+from core.config import BOUNTY_NAMES
 from services.stages import highest_starred, wait_stage
 from services.sweep import confirm_sweep, wait_sweep_amount
 
@@ -12,12 +13,19 @@ def bounty(ui, args, *, return_to_campaign=False):
     if tickets == 0:
         leave("bounty")
         return "悬赏券已清零"
-    ui.press(frame, "bounty", (907, 195 + 122 * (args.bounty_area - 1)))
+    ui.scroll(frame, "bounty", (907, 400), 18)
+    _, frame = ui.wait("bounty")
+    name = BOUNTY_NAMES[args.bounty_area - 1]
+    y = 183 + 122 * (args.bounty_area - 1)
+    actual = ui.read(frame, (1152, y - 20, 1227, y + 20))
+    if actual != name:
+        raise Stop(f"悬赏第 {args.bounty_area} 区应为「{name}」，实际读到 {actual!r}。")
+    ui.press(frame, "bounty", (907, y + 12))
     _, frame = ui.wait("bounty_list")
     ui.scroll(frame, "bounty_list", (973, 466), -16)
     _, frame = ui.wait("bounty_list")
     stage, point = highest_starred(ui, frame, "bounty_list")
-    LOG.info("悬赏通缉选择第 %d 关。", stage)
+    LOG.info("悬赏通缉选择第 %d 区「%s」的第 %d 关。", args.bounty_area, name, stage)
     ui.press(frame, "bounty_list", point)
     wait_stage(ui, "bounty_detail", stage)
     _, frame = ui.wait("bounty_detail")

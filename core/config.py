@@ -8,11 +8,13 @@ from typing import ClassVar
 
 from .common import LOG, ROOT, Stop
 
+BOUNTY_NAMES = ("公路", "铁路", "讲堂", "街道", "宅邸")
+
 OPTION_LIMITS = {
     "reserve_ap": (0, 999),
     "event_stage": (0, 99),
     "event_cap": (0, 99),
-    "bounty_area": (1, 5),
+    "bounty_area": (1, len(BOUNTY_NAMES)),
     "arena_row": (1, 3),
 }
 
