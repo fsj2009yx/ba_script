@@ -89,6 +89,48 @@ class EventTests(unittest.TestCase):
         self.assertEqual(policy["stages"], {"7": 1, "8": 2, "9": 1})
         self.assertNotIn("fixed", policy)
 
+    def test_four_stages_checked_before_any_submission(self):
+        self.args.strategy = WeightedStrategy("四关", ((9, 1), (10, 1), (11, 2), (12, 2)))
+
+        def checked_sweep(*args):
+            self.assertEqual(self.price.call_count, 4)
+            return args[5]
+
+        self.sweep.side_effect = checked_sweep
+        event(self.ui, self.args)
+        self.assertEqual([c.args[2] for c in self.price.call_args_list], [12, 11, 10, 9])
+        self.assertEqual(self.sweeps(), [(12, 4), (11, 4), (10, 2), (9, 2)])
+        self.assertEqual(self.ui.journal.data["policy"]["stages"], {"12": 2, "11": 2, "10": 1, "9": 1})
+        self.tail.assert_not_called()
+
+    def test_fourth_stage_failure_blocks_entire_plan(self):
+        self.args.strategy = WeightedStrategy("四关", ((9, 1), (10, 1), (11, 2), (12, 2)))
+        self.stars.side_effect = [3, 3, 3, 2]
+        with self.assertRaisesRegex(Stop, "09"):
+            event(self.ui, self.args)
+        self.stars.side_effect = None
+        self.open_stage.side_effect = [None, None, None, Stop("无法定位 09")]
+        with self.assertRaisesRegex(Stop, "09"):
+            event(self.ui, self.args)
+        self.sweep.assert_not_called()
+        self.assertFalse(self.ui.journal.data)
+
+    def test_single_weighted_target_needs_no_cli_override(self):
+        self.args.strategy = WeightedStrategy("单关", ((12, 1),))
+        self.args.reserve_ap = 20
+        self.args.event_cap = 5
+        self.price.return_value = (140, 240, 20)
+        event(self.ui, self.args)
+        self.price.assert_called_once_with(self.ui, "event_detail", 12)
+        self.assertEqual(self.sweeps(), [(12, 5)])
+        self.tail.assert_not_called()
+
+    def test_nonconsecutive_targets_only_use_selected_stages(self):
+        self.args.strategy = WeightedStrategy("跳关", ((9, 1), (12, 2)))
+        event(self.ui, self.args)
+        self.assertEqual(self.sweeps(), [(12, 8), (9, 4)])
+        self.assertEqual([c.args[2] for c in self.price.call_args_list], [12, 9])
+
     def test_fixed_skips_only_ineligible_stage_even_on_number_two(self):
         self.args.ap_strategy = "2"
         self.args.strategy = FixedStrategy("自定义", 2)
