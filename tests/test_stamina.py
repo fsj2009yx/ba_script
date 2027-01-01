@@ -82,6 +82,32 @@ class JournalTests(unittest.TestCase):
         with self.assertRaises(UncertainSweep):
             SweepJournal(self.path, "restart", "event")
 
+    def test_legacy_event_policy_is_compared_by_effective_parameters(self):
+        for number, kind in (("1", "fixed"), ("2", "weighted")):
+            with self.subTest(number=number), TemporaryDirectory() as folder:
+                previous = SweepJournal(folder, "old", "event")
+                policy = {
+                    "strategy": number,
+                    "stages": {12: 2 if number == "2" else 1, 11: 1, 10: 1},
+                    "costs": {12: 20, 11: 20, 10: 20},
+                    "fixed": 4,
+                    "cap": 4,
+                    "reserve": 0,
+                }
+                previous.start(80, self.plan, policy)
+                previous.prepare(12, 1, 20, 80)
+                previous.settle(60)
+                current = {**policy, "strategy": kind}
+                if kind == "weighted":
+                    del current["fixed"]
+                restarted = SweepJournal(folder, "new", "event")
+                for field in ("cap", "reserve", "fixed", "costs", "stages"):
+                    with self.assertRaises(UncertainSweep):
+                        restarted.start(60, self.plan, {**current, field: 9})
+                left = restarted.start(60, self.plan, current)
+                self.assertEqual(left, {12: 1, 11: 1, 10: 1})
+                self.assertEqual(restarted.data["policy"]["strategy"], kind)
+
     def test_partial_resume(self):
         self.j.prepare(12, 2, 40, 80)
         self.j.settle(41)

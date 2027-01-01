@@ -145,13 +145,14 @@ def event(ui, args):
         raise Stop("部分活动关卡无法核对单价，保留体力。")
     plan = allocate(ap, costs, eligible, weighted=weighted, cap=args.event_cap, reserve=args.reserve_ap)
     policy = {
-        "strategy": args.ap_strategy,
+        "strategy": "weighted" if weighted else "fixed",
         "stages": eligible,
         "costs": costs,
         "cap": args.event_cap,
         "reserve": args.reserve_ap,
-        "fixed": EVENT_SWEEPS_PER_STAGE,
     }
+    if not weighted:
+        policy["fixed"] = EVENT_SWEEPS_PER_STAGE
     plan = ui.journal.start(ap, plan, policy)
     LOG.info("活动剩余扫荡计划 %s，当前体力 %d。", plan, ap)
     total = 0

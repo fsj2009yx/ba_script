@@ -11,6 +11,16 @@ class UncertainSweep(Stop):
     """当前资源的提交结果未知，暂停该资源的使用。"""
 
 
+def _event_policy(policy):
+    """旧版的两个编号具有固定含义。新版只比较实际执行的参数。"""
+    if policy.get("strategy") == "1":
+        return {**policy, "strategy": "fixed"}
+    if policy.get("strategy") == "2":
+        policy = {**policy, "strategy": "weighted"}
+        policy.pop("fixed", None)
+    return policy
+
+
 class SweepJournal:
     def __init__(self, directory, stamp, task):
         self.path = Path(directory) / f"{task}-active.json"
@@ -57,10 +67,14 @@ class SweepJournal:
         self.check()
         policy = json.loads(json.dumps(policy))
         if self.data:
-            if self.data["policy"] != policy:
+            previous = self.data["policy"]
+            if self.task == "event":
+                previous = _event_policy(previous)
+            if previous != policy:
                 raise UncertainSweep(f"未结束的扫荡与本次策略或关卡不同，请核对 {self.path}。")
             if not set(self.data["plan"]) <= {str(k) for k in plan}:
                 raise UncertainSweep(f"上次关卡不在当前可用列表内，请核对 {self.path}。")
+            self.data["policy"] = policy
             LOG.info("继续上次扫荡计划，已核对 %s。", self.data["completed"])
         else:
             self.data = {
