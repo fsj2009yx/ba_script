@@ -59,6 +59,18 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(config.strategies[2].stage_weights, ((7, 1), (8, 2), (9, 1)))
         self.assertEqual(len(self.read(FIXED).strategies), 1)
 
+    def test_weighted_stages_are_explicit_and_variable_length(self):
+        for stages, weights in (
+            ([12], [1]), ([9, 12], [3, 1]), ([9, 10, 11, 12], [1, 1, 2, 2]),
+            ([2, 4, 6, 8, 10], [5, 4, 3, 2, 1]),
+        ):
+            with self.subTest(stages=stages):
+                body = WEIGHTED.replace("[10, 11, 12]", str(stages)).replace("[1, 2, 1]", str(weights))
+                strategy = self.read(body).strategies[0]
+                self.assertEqual(strategy.stage_weights, tuple(zip(stages, weights, strict=True)))
+        with self.assertRaisesRegex(Stop, "stages"):
+            self.read(WEIGHTED.replace("[10, 11, 12]", "[]").replace("[1, 2, 1]", "[]"))
+
     def test_legacy_is_converted_only_in_memory(self):
         with self.assertLogs("BA", "WARNING") as log:
             fixed, weighted = self.read(LEGACY).strategies
@@ -83,7 +95,7 @@ class ConfigTests(unittest.TestCase):
     def test_bad_third_item_names_field_and_position(self):
         cases = {
             "weights": ["[1, 2]", "[1, 0, 3]", "[1, true, 3]", "[1, 2.0, 3]", '["1", 2, 3]', "1"],
-            "stages": ["[1, 3, 4]", "[1, 1, 2]", "[12, 11, 10]", "[98, 99, 100]", "[0, 1, 2]"],
+            "stages": ["[]", "[1, 1, 2]", "[12, 11, 10]", "[98, 99, 100]", "[0, 1, 2]"],
             "per_stage": ["false", "0", "-1", "100", '"2"'],
         }
         for field, values in cases.items():
@@ -150,6 +162,14 @@ class ConfiguredRunTests(unittest.TestCase):
         self.assertEqual(self.run_event("--ap-strategy", "3").strategy, fourth.strategy)
         self.assertEqual(self.run_event("--ap-strategy", "4").strategy, third.strategy)
         self.assertEqual(self.prompt.call_count, 2)
+
+    def test_menu_for_four_stages_and_single_stage(self):
+        four = WEIGHTED.replace("[10, 11, 12]", "[9, 10, 11, 12]").replace("[1, 2, 1]", "[1, 1, 2, 2]")
+        single = WEIGHTED.replace("[10, 11, 12]", "[12]").replace("[1, 2, 1]", "[1]")
+        self.write(four + single)
+        menu = ba.strategy_menu(ba.parse_args([]).catalog)
+        self.assertIn("9/10/11/12 关按 1∶1∶2∶2 分配", menu)
+        self.assertIn("活动只扫第 12 关", menu)
 
     def test_defaults_and_explicit_zero_reach_scheduler_and_task(self):
         self.write("[defaults]\nreserve_ap=40\nevent_cap=8\nevent_stage=7\nbounty_area=4\narena_row=1\n" + WEIGHTED)

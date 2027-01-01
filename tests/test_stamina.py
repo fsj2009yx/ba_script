@@ -71,7 +71,7 @@ class EventTests(unittest.TestCase):
         self.args = Mock(event_stage=0, strategy=WEIGHTED, ap_strategy="3", event_cap=None, reserve_ap=0)
         self.tail = self.enterContext(patch("tasks.event.event_tail"))
         self.tail.return_value = ((12, 11, 10), dict.fromkeys((12, 11, 10)))
-        self.enterContext(patch("tasks.event.open_event_stage"))
+        self.open_stage = self.enterContext(patch("tasks.event.open_event_stage"))
         self.stars = self.enterContext(patch("tasks.event.event_detail_stars", return_value=3))
         self.price = self.enterContext(patch("tasks.event.stage_price", return_value=(240, 240, 20)))
         self.sweep = self.enterContext(patch("tasks.event.sweep_ap_stage", return_value=1))
@@ -81,12 +81,8 @@ class EventTests(unittest.TestCase):
 
     def test_actual_strategy_controls_dispatch_and_eligibility(self):
         self.args.strategy = WeightedStrategy("自定义", ((7, 1), (8, 2), (9, 1)))
-        with self.assertRaisesRegex(Stop, "7, 8, 9"):
-            event(self.ui, self.args)
-        self.sweep.assert_not_called()
-        self.price.assert_not_called()
-        self.tail.return_value = ((9, 8, 7), dict.fromkeys((9, 8, 7)))
         event(self.ui, self.args)
+        self.tail.assert_not_called()
         self.assertEqual(self.sweeps(), [(9, 3), (8, 6), (7, 3)])
         policy = self.ui.journal.data["policy"]
         self.assertEqual(policy["strategy"], "weighted")
@@ -107,15 +103,14 @@ class EventTests(unittest.TestCase):
         self.args.reserve_ap = 20
         self.args.event_cap = 5
         self.price.return_value = (140, 240, 20)
-        with patch("tasks.event.choose_stage", return_value=((7, (1, 2)), Mock())):
-            for strategy, expected in ((FIXED, 4), (WEIGHTED, 5)):
-                self.sweep.reset_mock()
-                self.ui.journal = SweepJournal(self.folder, "single", "event")
-                self.args.strategy = strategy
-                event(self.ui, self.args)
-                self.assertEqual(self.sweeps(), [(7, expected)])
-                self.assertEqual(self.ui.journal.data["policy"]["stages"], {"7": 1})
-                self.assertIs(self.args.strategy, strategy)
+        for strategy, expected in ((FIXED, 4), (WEIGHTED, 5)):
+            self.sweep.reset_mock()
+            self.ui.journal = SweepJournal(self.folder, "single", "event")
+            self.args.strategy = strategy
+            event(self.ui, self.args)
+            self.assertEqual(self.sweeps(), [(7, expected)])
+            self.assertEqual(self.ui.journal.data["policy"]["stages"], {"7": 1})
+            self.assertIs(self.args.strategy, strategy)
         self.tail.assert_not_called()
 
     def test_missing_price_blocks_weighted_group(self):
@@ -138,6 +133,9 @@ class EventTests(unittest.TestCase):
         self.price.return_value = (120, 240, 20)
         self.ui.journal = SweepJournal(self.folder, "retry", "event")
         previous = self.ui.journal.path.read_bytes()
+        self.args.strategy = WeightedStrategy("不同关卡", ((9, 1), (10, 1), (11, 1), (12, 2)))
+        with self.assertRaises(UncertainSweep):
+            event(self.ui, self.args)
         self.args.strategy = WeightedStrategy("不同权重", ((10, 2), (11, 1), (12, 1)))
         with self.assertRaises(UncertainSweep):
             event(self.ui, self.args)

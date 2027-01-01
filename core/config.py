@@ -8,7 +8,6 @@ from typing import ClassVar
 
 from .common import LOG, ROOT, Stop
 
-EVENT_STAGE_COUNT = 3
 OPTION_LIMITS = {
     "reserve_ap": (0, 999),
     "event_stage": (0, 99),
@@ -110,14 +109,16 @@ def _strategy(index, row):
     _check_table(row, label, common | {"stages", "weights"})
     for key in ("stages", "weights"):
         values = row[key]
-        if not isinstance(values, list) or len(values) != EVENT_STAGE_COUNT:
-            raise ValueError(f"{label} {key} 需要 {EVENT_STAGE_COUNT} 个正整数，实际收到 {values!r}")
+        if not isinstance(values, list) or not values:
+            raise ValueError(f"{label} {key} 需要非空的正整数数组，实际收到 {values!r}")
         for value in values:
             _integer(f"{label} {key}", value, 1, 99)
-    stages = row["stages"]
-    if any(b != a + 1 for a, b in pairwise(stages)):
-        raise ValueError(f"{label} stages 需要连续递增的关卡号，实际收到 {stages!r}")
-    return WeightedStrategy(name.strip(), tuple(zip(stages, row["weights"], strict=True)))
+    stages, weights = row["stages"], row["weights"]
+    if len(stages) != len(weights):
+        raise ValueError(f"{label} stages 有 {len(stages)} 关，weights 需要对应的 {len(stages)} 个权重")
+    if any(b <= a for a, b in pairwise(stages)):
+        raise ValueError(f"{label} stages 需要从小到大填写且不能重复，实际收到 {stages!r}")
+    return WeightedStrategy(name.strip(), tuple(zip(stages, weights, strict=True)))
 
 
 def _legacy_rows(table):

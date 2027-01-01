@@ -12,8 +12,9 @@ def describe_strategy(strategy: Strategy, event_stage=0):
     if isinstance(strategy, FixedStrategy):
         target = f"第 {event_stage} 关" if event_stage else "倒数三关各"
         rule = f"{target}最多扫荡 {strategy.per_stage} 次"
-    elif event_stage:
-        rule = f"可用体力优先用于第 {event_stage} 关"
+    elif event_stage or len(strategy.stage_weights) == 1:
+        stage = event_stage or strategy.stage_weights[0][0]
+        rule = f"活动只扫第 {stage} 关"
     else:
         stages = "/".join(str(stage) for stage, _ in strategy.stage_weights)
         weights = "∶".join(str(weight) for _, weight in strategy.stage_weights)

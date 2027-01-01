@@ -3,11 +3,14 @@ import itertools
 import cv2
 
 from core.common import LOG, ScreenTimeout, Stop
-from core.config import EVENT_STAGE_COUNT, FixedStrategy, WeightedStrategy
+from core.config import FixedStrategy, WeightedStrategy
 from core.ocr import crop
 from services.stages import choose_stage, detail_number, event_row_matches, read_event_rows, wait_stage
 from services.sweep import stage_price, sweep_ap_stage
 from strategies.plan import allocate
+
+
+FIXED_TAIL_COUNT = 3
 
 
 def event_tail(ui):
@@ -16,16 +19,16 @@ def event_tail(ui):
     for _ in range(4):
         ui.scroll(frame, "event_quests", (984, 469), -18)
         _, frame = ui.wait("event_quests")
-        rows = read_event_rows(ui, frame)[-EVENT_STAGE_COUNT:]
+        rows = read_event_rows(ui, frame)[-FIXED_TAIL_COUNT:]
         tail = tuple(stage for _, stage in rows)
         if (
             tail == previous
-            and len(tail) == EVENT_STAGE_COUNT
+            and len(tail) == FIXED_TAIL_COUNT
             and all(after == before + 1 for before, after in itertools.pairwise(tail))
         ):
             return tuple(reversed(tail)), {stage: (1124, y) for y, stage in rows}
         previous = tail
-    raise Stop(f"未能核对活动倒数 {EVENT_STAGE_COUNT} 关，最后识别到 {previous}。")
+    raise Stop(f"未能核对活动倒数 {FIXED_TAIL_COUNT} 关，最后识别到 {previous}。")
 
 
 def event_detail_stars(frame):
@@ -70,18 +73,13 @@ def open_event_stage(ui, stage, current, point):
 def event_targets(ui, strategy, requested):
     """单关只覆盖本次执行，不修改配置和下次重试的输入。"""
     if requested:
-        selected, _ = choose_stage(ui, "event_quests", requested)
-        if selected is None or selected[0] != requested:
-            raise Stop(f"未定位到活动第 {requested:02d} 关。")
         if isinstance(strategy, WeightedStrategy):
             strategy = WeightedStrategy(strategy.name, ((requested, 1),))
-        return strategy, (requested,), {requested: selected[1]}
-
-    targets, points = event_tail(ui)
+        return strategy, (requested,), {}
     if isinstance(strategy, WeightedStrategy):
-        expected = tuple(stage for stage, _ in strategy.stage_weights)
-        if targets[::-1] != expected:
-            raise Stop(f"策略「{strategy.name}」需要确认活动关卡 {expected}，当前识别到 {targets[::-1]}。")
+        # 加权关卡可能不连续，也可能跨屏。打开关卡时再定位。
+        return strategy, tuple(stage for stage, _ in reversed(strategy.stage_weights)), {}
+    targets, points = event_tail(ui)
     return strategy, targets, points
 
 
@@ -114,7 +112,7 @@ def event(ui, args):
     current = None
     for stage in targets:
         try:
-            open_event_stage(ui, stage, current, points[stage])
+            open_event_stage(ui, stage, current, points.get(stage))
         except ScreenTimeout:
             if weighted or args.event_stage:
                 raise
@@ -167,7 +165,7 @@ def event(ui, args):
     for stage, amount in plan.items():
         if not amount:
             continue
-        open_event_stage(ui, stage, current, points[stage])
+        open_event_stage(ui, stage, current, points.get(stage))
         current = stage
         total += sweep_ap_stage(ui, args, "event_detail", "活动", stage, amount, costs[stage])
 

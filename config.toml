@@ -24,7 +24,20 @@ kind = "fixed"
 per_stage = 4            # 活动倒数三关，每关最多扫荡 1 至 99 次
 
 [[strategies]]
-name = "活动优先"
+name = "活动优先-3关权重"
 kind = "weighted"
-stages = [10, 11, 12]    # 预期的活动倒数三关，连续且从低到高
+stages = [10, 11, 12]    # 要刷的关号，按升序排列，可以跳关
 weights = [1, 1, 2]      # 与关号一一对应，每个权重为 1 至 99 的整数
+
+[[strategies]]
+name = "活动优先-4关权重"
+kind = "weighted"
+stages = [9, 10, 11, 12]    # 关卡数量可变，必须与权重数量一致
+weights = [1, 1, 2, 2]      # 第 9、10 关各一份，第 11、12 关各两份
+
+# 单关示例，取消以下五行的注释即可新增第 4 项
+[[strategies]]
+name = "只刷第 11 关"
+kind = "weighted"
+stages = [11]
+weights = [1]
