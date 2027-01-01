@@ -16,12 +16,12 @@ import win32gui
 
 from core.capture import Client
 from core.common import LOG, ROOT, Stop
-from core.config import RECOVERY
+from core.config import FIXED, RECOVERY, WEIGHTS, FixedStrategy, WeightedStrategy
 from core.logger import init_logging, save_frame
 from core.navigator import UI
 from core.window import KERNEL32
 from services.stamina import AP_HOME
-from strategies.base import AP_STRATEGIES, select_ap_strategy
+from strategies.base import build_catalog, describe_strategy, select_ap_strategy, strategy_menu
 from tasks.base import STEPS
 from tasks.runner import describe_steps, run_steps
 
@@ -40,14 +40,16 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(
         description="蔚蓝档案 Windows 客户端日常。启动时选择活动和据点防御的体力分配策略。",
     )
+    catalog = build_catalog((
+        FixedStrategy("日常定量", FIXED),
+        WeightedStrategy("活动优先", tuple(sorted(WEIGHTS.items()))),
+    ))
+    parser.epilog = "体力策略（按配置顺序编号）\n" + strategy_menu(catalog)
+    parser.set_defaults(catalog=catalog)
     parser.add_argument(
         "--only", nargs="+", choices=[key for key, _, _ in STEPS], help="只执行所列模块，仍按日常顺序运行"
     )
-    parser.add_argument(
-        "--ap-strategy",
-        choices=tuple(AP_STRATEGIES),
-        help="预选体力策略，1 为各 4 次，2 为活动优先按比例分配",
-    )
+    parser.add_argument("--ap-strategy", choices=tuple(catalog), help="预选体力策略，编号见下方列表")
     parser.add_argument(
         "--event-stage",
         type=bounded_int(0, 99),
@@ -88,11 +90,12 @@ def main(argv=None):
         if already_running:
             raise Stop("已有一份日常脚本正在运行。")
         args.ap_strategy = select_ap_strategy(args, steps)
+        args.strategy = args.catalog[args.ap_strategy]
         if any(key == "event" for key, _, _ in steps):
             LOG.info(
                 "体力策略 %s。%s。预留 %d，活动总次数上限 %s。",
                 args.ap_strategy,
-                AP_STRATEGIES[args.ap_strategy],
+                describe_strategy(args.strategy, args.event_stage),
                 args.reserve_ap,
                 args.event_cap if args.event_cap is not None else "不限",
             )
