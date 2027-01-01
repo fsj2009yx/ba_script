@@ -71,6 +71,15 @@ class ConfigTests(unittest.TestCase):
         with self.assertRaisesRegex(Stop, "stages"):
             self.read(WEIGHTED.replace("[10, 11, 12]", "[]").replace("[1, 2, 1]", "[]"))
 
+    def test_window_names_require_nonempty_titles(self):
+        self.assertEqual(
+            self.read(FIXED).defaults.window_names,
+            ("ブルーアーカイブ", "Blue Archive", "蔚蓝档案", "BlueArchive", "ブルアカ"),
+        )
+        for value in ('"游戏"', '[]', '[""]', '["游戏", "  "]', '[false]', '["游戏", 1]'):
+            with self.subTest(value=value), self.assertRaisesRegex(Stop, "defaults.window_names"):
+                self.read(f"[defaults]\nwindow_names = {value}\n" + FIXED)
+
     def test_schedule_locations_are_an_ordered_subset(self):
         self.assertEqual(self.read(FIXED).defaults.schedule_locations, (2, 1, 3, 4, 5))
         for value in ("[]", "[0]", "[13]", "[3, 3]", "[false]", '["1"]', "2", "[2.0]"):
@@ -185,7 +194,7 @@ class ConfiguredRunTests(unittest.TestCase):
         self.assertEqual(self.load.call_count, 1)
         self.assertEqual((args.reserve_ap, args.event_cap, args.event_stage), (40, 8, 7))
         self.assertEqual((args.bounty_area, args.arena_row), (4, 1))
-        self.client.assert_called_once_with(None, focus_timeout=60)
+        self.client.assert_called_once_with(None, window_names=Defaults().window_names, focus_timeout=60)
         self.assertIs(self.ui.call_args.args[1], args.recovery)
         with patch("ba_daily.describe_steps") as describe:
             overridden = self.run_event("--event-cap", "0", "--reserve-ap", "0", "--event-stage", "0")
@@ -193,6 +202,16 @@ class ConfiguredRunTests(unittest.TestCase):
         self.assertEqual((overridden.reserve_ap, overridden.event_cap, overridden.event_stage), (0, 0, 0))
         event(self.ui.return_value, overridden)
         self.ui.return_value.route.assert_not_called()
+
+    def test_configured_titles_reach_help_and_client(self):
+        self.write('[defaults]\nwindow_names = [" 自定义标题 ", "Game 100%"]\n' + FIXED)
+        with redirect_stdout(io.StringIO()) as help_text, self.assertRaises(SystemExit):
+            ba.parse_args(["--help"])
+        self.assertIn("自定义标题、Game 100%", help_text.getvalue())
+        self.run_event("--ap-strategy", "1")
+        self.client.assert_called_once_with(None, window_names=("自定义标题", "Game 100%"), focus_timeout=60)
+        self.run_event("--ap-strategy", "1", "--window", "临时标题")
+        self.client.assert_called_with("临时标题", window_names=("自定义标题", "Game 100%"), focus_timeout=60)
 
     def test_cli_overrides_location_order_and_bounty(self):
         self.write("[defaults]\nschedule_locations = [4, 2]\nbounty_area = 3\n" + WEIGHTED)
@@ -211,7 +230,7 @@ class ConfiguredRunTests(unittest.TestCase):
         self.ui.return_value.wait.return_value = ("home", object())
         self.ui.return_value.ratio.return_value = (210, 240)
         self.assertEqual(ba.main(["--dry-run", "--ap-strategy", "2"]), 0)
-        self.client.assert_called_with(None, focus_timeout=0)
+        self.client.assert_called_with(None, window_names=Defaults().window_names, focus_timeout=0)
         self.client.return_value.focus.assert_called_with(allow_switch=False)
         self.steps.assert_called_once()
 
@@ -221,6 +240,8 @@ class ConfiguredRunTests(unittest.TestCase):
             ("[[strategies]", [], "line"),
             (FIXED, ["--ap-strategy", "2"], "--ap-strategy"),
             (FIXED, ["--event-cap", "100"], "--event-cap"),
+            (FIXED, ["--window", "  "], "--window"),
+            ("[defaults]\nwindow_names = []\n" + FIXED, [], "window_names"),
             (FIXED, ["--schedule-locations", "1", "1"], "schedule"),
             (FIXED, ["--schedule-locations", "0"], "schedule"),
             (FIXED, ["--bounty-area", "0"], "--bounty-area"),

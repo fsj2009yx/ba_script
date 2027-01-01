@@ -6,8 +6,8 @@ import win32gui
 import win32process
 
 from .common import LOG, FocusLost, Stop
+from .config import DEFAULT_WINDOW_NAMES
 
-WINDOW_NAMES = ("ブルーアーカイブ", "Blue Archive", "蔚蓝档案","BlueArchive","ブルアカ")
 FOCUS_RECOVERY_SECONDS = 60
 USER32 = ctypes.WinDLL("user32", use_last_error=True)
 KERNEL32 = ctypes.windll.kernel32
@@ -20,28 +20,32 @@ class WindowError(Stop):
 
 
 class Window:
-    def __init__(self, title=None, *, focus_timeout=FOCUS_RECOVERY_SECONDS):
+    def __init__(self, title=None, *, window_names=DEFAULT_WINDOW_NAMES, focus_timeout=FOCUS_RECOVERY_SECONDS):
         try:
             ctypes.windll.shcore.SetProcessDpiAwareness(2)
         except OSError:
             USER32.SetProcessDPIAware()
 
-        names = (title,) if title else WINDOW_NAMES
+        fragment = title.casefold() if title else None
+        names = {fragment} if fragment else {name.casefold() for name in window_names}
         exact = []
         partial = []
 
         def find(handle, _):
-            caption = win32gui.GetWindowText(handle)
-            if win32gui.IsWindowVisible(handle):
-                if any(name.casefold() == caption.casefold() for name in names):
-                    exact.append(handle)
-                elif title and title.casefold() in caption.casefold():
-                    partial.append(handle)
+            if not win32gui.IsWindowVisible(handle):
+                return
+            caption = win32gui.GetWindowText(handle).casefold()
+            if caption in names:
+                exact.append(handle)
+            elif fragment and fragment in caption:
+                partial.append(handle)
 
         win32gui.EnumWindows(find, None)
         windows = exact or partial
         if len(windows) != 1:
-            raise WindowError(f"找到 {len(windows)} 个游戏窗口。可用 --window 指定窗口标题。")
+            raise WindowError(
+                f"找到 {len(windows)} 个游戏窗口。请检查 config.toml 的 window_names 或用 --window 指定唯一标题。"
+            )
         self.handle = windows[0]
         self.pid = win32process.GetWindowThreadProcessId(self.handle)[1]
         self.last = None

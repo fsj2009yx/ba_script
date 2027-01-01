@@ -47,6 +47,7 @@ def parse_args(argv=None):
         parser.error(str(error))
     catalog = build_catalog(config.strategies)
     parser.epilog = "体力策略（按配置顺序编号）\n" + strategy_menu(catalog)
+    parser.epilog += "\n\n游戏窗口完整标题（忽略大小写）\n" + "、".join(config.defaults.window_names)
     parser.set_defaults(catalog=catalog, recovery=config.recovery, **vars(config.defaults))
     parser.add_argument(
         "--only", nargs="+", choices=[key for key, _, _ in STEPS], help="只执行所列模块，仍按日常顺序运行"
@@ -70,11 +71,13 @@ def parse_args(argv=None):
         "--schedule-locations", nargs="+", type=int, metavar="N",
         help=f"日程只尝试指定地点（1 至 {len(SCHEDULE_NAMES)}，按顺序且不重复），默认 {order}",
     )
-    parser.add_argument("--window", help="游戏窗口的标题或唯一标题片段")
+    parser.add_argument("--window", help="本次用完整标题或唯一标题片段覆盖配置中的 window_names")
     parser.add_argument("--record", action="store_true", help="本地记录脚本输入及操作前后画面")
     parser.add_argument("--dry-run", action="store_true", help="只验证大厅和显示执行顺序，不发送输入")
     parser.add_argument("--log-dir", type=Path, default=ROOT / "logs", help="保存执行记录和失败截图的目录")
     args = parser.parse_args(argv)
+    if args.window is not None and not args.window.strip():
+        parser.error("--window 需要非空的窗口标题或唯一标题片段")
     try:
         args.schedule_locations = schedule_order(args.schedule_locations)
     except ValueError as error:
@@ -112,7 +115,11 @@ def main(argv=None):
                 args.reserve_ap,
                 args.event_cap if args.event_cap is not None else "不限",
             )
-        client = Client(args.window, focus_timeout=0 if args.dry_run else args.recovery.focus_timeout)
+        client = Client(
+            args.window,
+            window_names=args.window_names,
+            focus_timeout=0 if args.dry_run else args.recovery.focus_timeout,
+        )
         client.focus(allow_switch=not args.dry_run)
         ui = UI(client, args.recovery)
         if args.dry_run:

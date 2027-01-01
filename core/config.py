@@ -8,6 +8,7 @@ from typing import ClassVar
 
 from .common import LOG, ROOT, Stop
 
+DEFAULT_WINDOW_NAMES = ("ブルーアーカイブ", "Blue Archive", "蔚蓝档案", "BlueArchive", "ブルアカ")
 BOUNTY_NAMES = ("公路", "铁路", "讲堂", "街道", "宅邸")
 SCHEDULE_NAMES = (
     "夏莱业务区", "夏莱生活区", "格黑娜中央区", "阿拜多斯高等学院", "千禧年学习区",
@@ -44,6 +45,7 @@ class Defaults:
     bounty_area: int = 1
     arena_row: int = 3
     schedule_locations: tuple[int, ...] = (2, 1, 3, 4, 5)
+    window_names: tuple[str, ...] = DEFAULT_WINDOW_NAMES
 
 
 @dataclass(frozen=True)
@@ -87,6 +89,14 @@ def _integer(label, value, minimum, maximum):
 
 def option_value(name, value):
     return _integer(name, value, *OPTION_LIMITS[name])
+
+
+def _window_names(values):
+    if not isinstance(values, list) or not values or not all(
+        isinstance(name, str) and name.strip() for name in values
+    ):
+        raise ValueError('defaults.window_names 需要非空的窗口标题数组，例如 ["蔚蓝档案"]')
+    return tuple(name.strip() for name in values)
 
 
 def schedule_order(values):
@@ -159,6 +169,8 @@ def load(path=ROOT / "config.toml") -> AppConfig:
         for name, value in defaults.items():
             if name == "schedule_locations":
                 defaults[name] = schedule_order(value)
+            elif name == "window_names":
+                defaults[name] = _window_names(value)
             else:
                 option_value(name, value)
 
