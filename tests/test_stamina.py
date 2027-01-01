@@ -1,4 +1,5 @@
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import ClassVar
@@ -58,6 +59,94 @@ class BudgetTests(unittest.TestCase):
         ):
             event(ui, args)
         sweep.assert_not_called()
+
+
+class EventTests(unittest.TestCase):
+    """保留真实的预算与进度处理，只替换游戏画面和扫荡提交。"""
+
+    def setUp(self):
+        self.folder = self.enterContext(TemporaryDirectory())
+        self.ui = Mock(journal=SweepJournal(self.folder, "first", "event"))
+        self.ui.wait.return_value = ("event_detail", Mock())
+        self.args = Mock(event_stage=0, strategy=WEIGHTED, ap_strategy="3", event_cap=None, reserve_ap=0)
+        self.tail = self.enterContext(patch("tasks.event.event_tail"))
+        self.tail.return_value = ((12, 11, 10), dict.fromkeys((12, 11, 10)))
+        self.enterContext(patch("tasks.event.open_event_stage"))
+        self.stars = self.enterContext(patch("tasks.event.event_detail_stars", return_value=3))
+        self.price = self.enterContext(patch("tasks.event.stage_price", return_value=(240, 240, 20)))
+        self.sweep = self.enterContext(patch("tasks.event.sweep_ap_stage", return_value=1))
+
+    def sweeps(self):
+        return [(call.args[4], call.args[5]) for call in self.sweep.call_args_list]
+
+    def test_actual_strategy_controls_dispatch_and_eligibility(self):
+        self.args.strategy = WeightedStrategy("自定义", ((7, 1), (8, 2), (9, 1)))
+        with self.assertRaisesRegex(Stop, "7, 8, 9"):
+            event(self.ui, self.args)
+        self.sweep.assert_not_called()
+        self.price.assert_not_called()
+        self.tail.return_value = ((9, 8, 7), dict.fromkeys((9, 8, 7)))
+        event(self.ui, self.args)
+        self.assertEqual(self.sweeps(), [(9, 3), (8, 6), (7, 3)])
+        policy = self.ui.journal.data["policy"]
+        self.assertEqual(policy["strategy"], "weighted")
+        self.assertEqual(policy["stages"], {"7": 1, "8": 2, "9": 1})
+        self.assertNotIn("fixed", policy)
+
+    def test_fixed_skips_only_ineligible_stage_even_on_number_two(self):
+        self.args.ap_strategy = "2"
+        self.args.strategy = FixedStrategy("自定义", 2)
+        self.stars.side_effect = [3, 2, 3]
+        with self.assertLogs("BA", "WARNING"):
+            event(self.ui, self.args)
+        self.assertEqual(self.sweeps(), [(12, 2), (10, 2)])
+        self.assertEqual(self.ui.journal.data["policy"]["fixed"], 2)
+
+    def test_single_stage_override_outside_configured_tail(self):
+        self.args.event_stage = 7
+        self.args.reserve_ap = 20
+        self.args.event_cap = 5
+        self.price.return_value = (140, 240, 20)
+        with patch("tasks.event.choose_stage", return_value=((7, (1, 2)), Mock())):
+            for strategy, expected in ((FIXED, 4), (WEIGHTED, 5)):
+                self.sweep.reset_mock()
+                self.ui.journal = SweepJournal(self.folder, "single", "event")
+                self.args.strategy = strategy
+                event(self.ui, self.args)
+                self.assertEqual(self.sweeps(), [(7, expected)])
+                self.assertEqual(self.ui.journal.data["policy"]["stages"], {"7": 1})
+                self.assertIs(self.args.strategy, strategy)
+        self.tail.assert_not_called()
+
+    def test_missing_price_blocks_weighted_group(self):
+        self.price.side_effect = [(240, 240, 20), (240, 240, None), (240, 240, 20)]
+        with self.assertRaisesRegex(Stop, "单价"):
+            event(self.ui, self.args)
+        self.sweep.assert_not_called()
+        self.assertFalse(self.ui.journal.data)
+
+    def test_no_sweeps_available(self):
+        self.price.return_value = (5, 240, None)
+        self.assertEqual(event(self.ui, self.args), "无可分配的扫荡次数")
+        self.sweep.assert_not_called()
+
+    def test_resume_ignores_name_and_menu_position_but_checks_weights(self):
+        event(self.ui, self.args)
+        self.ui.journal.prepare(12, 6, 120, 240)
+        self.ui.journal.settle(120)
+        self.sweep.reset_mock()
+        self.price.return_value = (120, 240, 20)
+        self.ui.journal = SweepJournal(self.folder, "retry", "event")
+        previous = self.ui.journal.path.read_bytes()
+        self.args.strategy = WeightedStrategy("不同权重", ((10, 2), (11, 1), (12, 1)))
+        with self.assertRaises(UncertainSweep):
+            event(self.ui, self.args)
+        self.sweep.assert_not_called()
+        self.assertEqual(self.ui.journal.path.read_bytes(), previous)
+        self.args.ap_strategy = "1"
+        self.args.strategy = replace(WEIGHTED, name="重命名")
+        event(self.ui, self.args)
+        self.assertEqual(self.sweeps(), [(11, 3), (10, 3)])
 
 
 class JournalTests(unittest.TestCase):
