@@ -16,7 +16,7 @@ import win32gui
 
 from core.capture import Client
 from core.common import LOG, ROOT, Stop
-from core.config import BOUNTY_NAMES, load, option_value
+from core.config import BOUNTY_NAMES, SCHEDULE_NAMES, load, option_value, schedule_order
 from core.logger import init_logging, save_frame
 from core.navigator import UI
 from core.window import KERNEL32
@@ -65,11 +65,21 @@ def parse_args(argv=None):
         parser.add_argument(
             "--" + name.replace("_", "-"), type=bounded_int(name), help=f"{description}，默认 {default}"
         )
+    order = " ".join(map(str, config.defaults.schedule_locations))
+    parser.add_argument(
+        "--schedule-locations", nargs="+", type=int, metavar="N",
+        help=f"日程只尝试指定地点（1 至 {len(SCHEDULE_NAMES)}，按顺序且不重复），默认 {order}",
+    )
     parser.add_argument("--window", help="游戏窗口的标题或唯一标题片段")
     parser.add_argument("--record", action="store_true", help="本地记录脚本输入及操作前后画面")
     parser.add_argument("--dry-run", action="store_true", help="只验证大厅和显示执行顺序，不发送输入")
     parser.add_argument("--log-dir", type=Path, default=ROOT / "logs", help="保存执行记录和失败截图的目录")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    try:
+        args.schedule_locations = schedule_order(args.schedule_locations)
+    except ValueError as error:
+        parser.error(f"--schedule-locations {error}")
+    return args
 
 
 def main(argv=None):
@@ -79,6 +89,8 @@ def main(argv=None):
     stamp = init_logging(args)
     steps = [step for step in STEPS if args.only is None or step[0] in args.only]
     LOG.info("操作拓扑 %s", describe_steps(steps, event_cap=args.event_cap))
+    if any(key == "schedule" for key, _, _ in steps):
+        LOG.info("日程地点顺序 %s。", " → ".join(map(str, args.schedule_locations)))
     if any(key == "bounty" for key, _, _ in steps):
         LOG.info("悬赏通缉区域 %d，选择最高三星关。", args.bounty_area)
     mutex = KERNEL32.CreateMutexW(None, False, "Local\\BlueArchiveDailyScript")

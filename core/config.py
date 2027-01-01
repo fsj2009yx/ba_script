@@ -9,6 +9,11 @@ from typing import ClassVar
 from .common import LOG, ROOT, Stop
 
 BOUNTY_NAMES = ("公路", "铁路", "讲堂", "街道", "宅邸")
+SCHEDULE_NAMES = (
+    "夏莱业务区", "夏莱生活区", "格黑娜中央区", "阿拜多斯高等学院", "千禧年学习区",
+    "圣三一广场区", "红冬联邦学院", "百鬼夜行中心部", "D.U.白鸟区", "山海经中央特区",
+    "春叶原", "狂猎综合艺术区",
+)
 
 OPTION_LIMITS = {
     "reserve_ap": (0, 999),
@@ -38,6 +43,7 @@ class Defaults:
     event_cap: int | None = None
     bounty_area: int = 1
     arena_row: int = 3
+    schedule_locations: tuple[int, ...] = (2, 1, 3, 4, 5)
 
 
 @dataclass(frozen=True)
@@ -81,6 +87,15 @@ def _integer(label, value, minimum, maximum):
 
 def option_value(name, value):
     return _integer(name, value, *OPTION_LIMITS[name])
+
+
+def schedule_order(values):
+    if not isinstance(values, (list, tuple)) or not values:
+        raise ValueError("schedule_locations 需要非空的地点编号数组，例如 [2, 1]")
+    locations = tuple(_integer("schedule_locations", value, 1, len(SCHEDULE_NAMES)) for value in values)
+    if len(set(locations)) != len(locations):
+        raise ValueError("schedule_locations 中的地点编号不能重复")
+    return locations
 
 
 def _recovery(table):
@@ -140,9 +155,12 @@ def load(path=ROOT / "config.toml") -> AppConfig:
         _check_table(config, "配置", {"recovery"}, {"defaults", "strategy", "strategies"})
         recovery = _recovery(config["recovery"])
         defaults = config.get("defaults", {})
-        _check_table(defaults, "defaults", (), OPTION_LIMITS)
+        _check_table(defaults, "defaults", (), {field.name for field in fields(Defaults)})
         for name, value in defaults.items():
-            option_value(name, value)
+            if name == "schedule_locations":
+                defaults[name] = schedule_order(value)
+            else:
+                option_value(name, value)
 
         rows = config.get("strategies")
         if "strategy" in config:

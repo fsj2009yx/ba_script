@@ -71,6 +71,14 @@ class ConfigTests(unittest.TestCase):
         with self.assertRaisesRegex(Stop, "stages"):
             self.read(WEIGHTED.replace("[10, 11, 12]", "[]").replace("[1, 2, 1]", "[]"))
 
+    def test_schedule_locations_are_an_ordered_subset(self):
+        self.assertEqual(self.read(FIXED).defaults.schedule_locations, (2, 1, 3, 4, 5))
+        for value in ("[]", "[0]", "[13]", "[3, 3]", "[false]", '["1"]', "2", "[2.0]"):
+            with self.subTest(value=value), self.assertRaisesRegex(Stop, "schedule_locations"):
+                self.read(f"[defaults]\nschedule_locations = {value}\n" + FIXED)
+        settings = self.read("[defaults]\nschedule_locations = [12, 6, 2]\n" + FIXED)
+        self.assertEqual(settings.defaults.schedule_locations, (12, 6, 2))
+
     def test_legacy_is_converted_only_in_memory(self):
         with self.assertLogs("BA", "WARNING") as log:
             fixed, weighted = self.read(LEGACY).strategies
@@ -186,6 +194,16 @@ class ConfiguredRunTests(unittest.TestCase):
         event(self.ui.return_value, overridden)
         self.ui.return_value.route.assert_not_called()
 
+    def test_cli_overrides_location_order_and_bounty(self):
+        self.write("[defaults]\nschedule_locations = [4, 2]\nbounty_area = 3\n" + WEIGHTED)
+        self.assertEqual(ba.main(["--only", "schedule", "bounty"]), 0)
+        args = self.steps.call_args.args[1]
+        self.assertEqual((args.schedule_locations, args.bounty_area), ((4, 2), 3))
+        self.assertEqual(ba.main(["--only", "schedule", "bounty", "--schedule-locations",
+                                  "3", "1", "--bounty-area", "5"]), 0)
+        args = self.steps.call_args.args[1]
+        self.assertEqual((args.schedule_locations, args.bounty_area), ((3, 1), 5))
+
     def test_no_prompt_for_non_event_or_read_only(self):
         self.write(WEIGHTED + FIXED)
         self.assertEqual(ba.main(["--only", "defense"]), 0)
@@ -203,6 +221,9 @@ class ConfiguredRunTests(unittest.TestCase):
             ("[[strategies]", [], "line"),
             (FIXED, ["--ap-strategy", "2"], "--ap-strategy"),
             (FIXED, ["--event-cap", "100"], "--event-cap"),
+            (FIXED, ["--schedule-locations", "1", "1"], "schedule"),
+            (FIXED, ["--schedule-locations", "0"], "schedule"),
+            (FIXED, ["--bounty-area", "0"], "--bounty-area"),
         ):
             self.write(body)
             with self.subTest(options=options), redirect_stderr(io.StringIO()) as err:
