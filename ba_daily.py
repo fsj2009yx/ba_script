@@ -98,7 +98,7 @@ def main(argv=None):
             )
         client = Client(args.window, focus_timeout=0 if args.dry_run else RECOVERY.focus_timeout)
         client.focus(allow_switch=not args.dry_run)
-        ui = UI(client)
+        ui = UI(client, RECOVERY)
         if args.dry_run:
             frame = ui.wait("home", timeout=5, dismiss=False)[1]
             ap, limit = ui.ratio(frame, AP_HOME)

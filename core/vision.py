@@ -23,8 +23,8 @@ class Anchor:
 
 
 class Vision(Reader):
-    def __init__(self):
-        super().__init__()
+    def __init__(self, recovery):
+        super().__init__(recovery)
         self.anchors = {}
         for file in ("ba_ui.npz", "supplement.npz"):
             with np.load(ROOT / "assets" / file, allow_pickle=False) as bundle:

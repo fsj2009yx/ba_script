@@ -4,7 +4,7 @@ import cv2
 from rapidocr_onnxruntime import RapidOCR
 
 from .common import LOG, Stop
-from .config import RECOVERY
+from .config import Recovery
 
 
 def crop(image, box):
@@ -13,7 +13,8 @@ def crop(image, box):
 
 
 class Reader:
-    def __init__(self):
+    def __init__(self, recovery: Recovery):
+        self.recovery = recovery
         self.ocr_failures = 0
         self._engine = RapidOCR(intra_op_num_threads=1, inter_op_num_threads=1)
 
@@ -47,7 +48,7 @@ class Reader:
         raw = self.read(frame, box, confidence)
         if re.fullmatch(pattern, raw):
             return raw
-        for scale in (2, 4, 5, 6, 7)[: RECOVERY.ocr_retries]:
+        for scale in (2, 4, 5, 6, 7)[: self.recovery.ocr_retries]:
             area = cv2.resize(crop(frame.pixels, box), None, fx=scale, fy=scale)
             results, _ = self.ocr(area, use_det=False, use_cls=False, use_rec=True)
             if results and results[0][1] >= confidence:

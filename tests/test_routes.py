@@ -12,13 +12,14 @@ from core.fallback import Routes
 from core.navigator import UI
 from services.stages import detail_number, read_event_rows
 from tasks.event import event_detail_stars, open_event_stage
+from tests.settings import RECOVERY
 from tools.extract_routes import completed_runs
 
 
 class NavigationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.ui = UI(None)
+        cls.ui = UI(None, RECOVERY)
         with np.load(Path(__file__).parent / "fixtures" / "digits.npz") as bundle:
             cls.samples = dict(bundle)
 

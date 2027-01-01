@@ -3,7 +3,6 @@ import time
 from services.popup import OVERLAYS
 
 from .common import HEIGHT, LOG, WIDTH, ScreenTimeout, Stop
-from .config import RECOVERY
 from .fallback import Routes
 from .recovery import BACK_STATES, HOME_STATES, recover_home
 from .vision import Vision
@@ -22,8 +21,8 @@ CAMPAIGN_PARENTS = {
 class UI(Vision):
     overlays = OVERLAYS
 
-    def __init__(self, client):
-        super().__init__()
+    def __init__(self, client, recovery):
+        super().__init__(recovery)
         self.client = client
         self.routes = Routes(self.anchors)
         self.fallbacks = 0
@@ -55,7 +54,9 @@ class UI(Vision):
         self.record(frame, anchor, ["scroll", *point, ticks])
         self.client.scroll(frame, point, ticks)
 
-    def wait(self, *states, timeout=RECOVERY.page_timeout, dismiss=True, settle=0.38):
+    def wait(self, *states, timeout=None, dismiss=True, settle=0.38):
+        if timeout is None:
+            timeout = self.recovery.page_timeout
         deadline = self.client.active_time() + timeout
         last_overlay = None
         previous_pixels = None
@@ -80,7 +81,7 @@ class UI(Vision):
                         repeats = repeats + 1 if unchanged else 1
                         previous_pixels = sample
                         last_overlay = overlay
-                        if repeats > RECOVERY.max_same_screen_actions:
+                        if repeats > self.recovery.max_same_screen_actions:
                             raise ScreenTimeout(f"弹窗未关闭 {overlay}")
                         if overlay == "arena_record":
                             self.accept(frame, overlay, point, pause=0.65)
@@ -129,7 +130,7 @@ class UI(Vision):
 
     def travel(self, origin, point, *destinations, back=False):
         """返回优先用 Esc，只有画面还停在原处时才改用点击。"""
-        for attempt in range(1 + RECOVERY.coordinate_retries + int(back)):
+        for attempt in range(1 + self.recovery.coordinate_retries + int(back)):
             _, frame = self.wait(origin)
             if back and attempt == 0:
                 self.key(frame, origin, "Esc")
@@ -140,7 +141,7 @@ class UI(Vision):
             except ScreenTimeout:
                 frame = self.client.frame()
                 if not self.has(frame, origin):
-                    return self.wait(*destinations, timeout=RECOVERY.loading_timeout)[1]
+                    return self.wait(*destinations, timeout=self.recovery.loading_timeout)[1]
         raise Stop(f"导航未生效 {origin} → {' / '.join(destinations)}。")
 
     def startup(self):

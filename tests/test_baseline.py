@@ -8,6 +8,7 @@ from core.capture import Frame
 from services.sweep import submit_sweep
 from strategies.weighted import weighted_sweep_share
 from tasks.event import event_detail_stars
+from tests.settings import RECOVERY
 
 
 class RegressionTests(unittest.TestCase):
@@ -55,6 +56,6 @@ class RegressionTests(unittest.TestCase):
             ui.accept.assert_not_called()
 
     def test_asset_bundle(self):
-        ui = ba.UI(None)
+        ui = ba.UI(None, RECOVERY)
         for name in ("home", "event_detail", "sweep_confirm", "arena_ready", "schedule_all"):
             self.assertIn(name, ui.anchors)
