@@ -5,10 +5,12 @@ from typing import ClassVar
 from unittest.mock import Mock, patch
 
 from core.common import Stop
+from core.config import FixedStrategy, WeightedStrategy
 from services.journal import SweepJournal, UncertainSweep
 from services.sweep import submit_sweep
 from strategies.plan import allocate
 from tasks.event import event
+from tests.settings import FIXED, WEIGHTED
 
 
 class BudgetTests(unittest.TestCase):
@@ -17,27 +19,35 @@ class BudgetTests(unittest.TestCase):
 
     def test_integer_shares(self):
         for ap in range(2001):
-            plan = allocate(ap, self.costs, self.weights, weighted=True)
+            plan = allocate(ap, self.costs, WEIGHTED)
             count = ap // 20
             self.assertEqual(sum(plan.values()), count)
             for stage, weight in self.weights.items():
                 self.assertLess(abs(plan[stage] - count * weight / 4), 1)
 
     def test_caps_and_reserve(self):
-        for weighted in (False, True):
-            plan = allocate(500, self.costs, self.weights, weighted=weighted, cap=6, reserve=400)
+        for strategy in (FIXED, WEIGHTED):
+            plan = allocate(500, self.costs, strategy, cap=6, reserve=400)
             self.assertEqual(sum(plan.values()), 5)
-            plan = allocate(500, self.costs, self.weights, weighted=weighted, cap=6)
+            plan = allocate(500, self.costs, strategy, cap=6)
             self.assertEqual(sum(plan.values()), 6)
-        self.assertEqual(
-            allocate(900, self.costs, self.weights, weighted=False), dict.fromkeys(self.weights, 4)
-        )
-        self.assertEqual(allocate(556, self.costs, self.weights, weighted=True), {12: 13, 11: 7, 10: 7})
+        self.assertEqual(allocate(556, self.costs, FIXED), dict.fromkeys(self.weights, 4))
+        self.assertEqual(allocate(556, self.costs, WEIGHTED), {12: 13, 11: 7, 10: 7})
+
+    def test_custom_weights_rounding_and_different_prices(self):
+        strategy = WeightedStrategy("取整", ((10, 1), (11, 3), (12, 3)))
+        self.assertEqual(allocate(60, self.costs, strategy), {12: 1, 11: 2, 10: 0})
+        prices = {10: 20, 11: 10, 12: 30}
+        plan = allocate(240, prices, WEIGHTED, cap=8, reserve=40)
+        self.assertEqual(list(plan.items()), [(12, 3), (11, 3), (10, 2)])
+        self.assertEqual(sum(prices[s] * count for s, count in plan.items()), 160)
+        self.assertEqual(allocate(10, prices, WEIGHTED, reserve=20), dict.fromkeys(prices, 0))
+        self.assertEqual(allocate(60, prices, FixedStrategy("两次", 2)), {12: 2, 11: 0, 10: 0})
 
     def test_two_stars_on_stage_eleven_blocks_entire_weighted_plan(self):
         ui = Mock()
         ui.wait.return_value = ("event_detail", Mock())
-        args = Mock(event_stage=0, ap_strategy="2", event_cap=None, reserve_ap=0)
+        args = Mock(event_stage=0, strategy=WEIGHTED, event_cap=None, reserve_ap=0)
         with (
             patch("tasks.event.event_tail", return_value=(tuple(self.weights), self.costs)),
             patch("tasks.event.open_event_stage"),

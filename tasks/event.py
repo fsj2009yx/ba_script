@@ -3,14 +3,11 @@ import itertools
 import cv2
 
 from core.common import LOG, ScreenTimeout, Stop
+from core.config import EVENT_STAGE_COUNT, FixedStrategy, WeightedStrategy
 from core.ocr import crop
 from services.stages import choose_stage, detail_number, event_row_matches, read_event_rows, wait_stage
 from services.sweep import stage_price, sweep_ap_stage
-from strategies.fixed import EVENT_SWEEPS_PER_STAGE
 from strategies.plan import allocate
-from strategies.weighted import EVENT_WEIGHTED_STAGES
-
-EVENT_STAGE_COUNT = 3
 
 
 def event_tail(ui):
@@ -68,6 +65,24 @@ def open_event_stage(ui, stage, current, point):
     wait_stage(ui, "event_detail", stage)
 
 
+def event_targets(ui, strategy, requested):
+    """单关只覆盖本次执行，不修改配置和下次重试的输入。"""
+    if requested:
+        selected, _ = choose_stage(ui, "event_quests", requested)
+        if selected is None or selected[0] != requested:
+            raise Stop(f"未定位到活动第 {requested:02d} 关。")
+        if isinstance(strategy, WeightedStrategy):
+            strategy = WeightedStrategy(strategy.name, ((requested, 1),))
+        return strategy, (requested,), {requested: selected[1]}
+
+    targets, points = event_tail(ui)
+    if isinstance(strategy, WeightedStrategy):
+        expected = tuple(stage for stage, _ in strategy.stage_weights)
+        if targets[::-1] != expected:
+            raise Stop(f"策略「{strategy.name}」需要确认活动关卡 {expected}，当前识别到 {targets[::-1]}。")
+    return strategy, targets, points
+
+
 def event(ui, args):
     if args.event_cap == 0:
         LOG.info("活动扫荡次数上限为 0，本次不分配行动点。")
@@ -87,18 +102,9 @@ def event(ui, args):
             ui.lobby("campaign")
             return "当前无活动"
     ui.route("event.open", fallback=not recognized)
-    weighted = args.ap_strategy == "2"
-    if args.event_stage:
-        selected, _ = choose_stage(ui, "event_quests", args.event_stage)
-        if selected is None:
-            raise Stop(f"未定位到活动第 {args.event_stage:02d} 关。")
-        stage, point = selected
-        targets = (stage,)
-        points = {stage: point}
-    else:
-        targets, points = event_tail(ui)
-        if weighted and targets != tuple(EVENT_WEIGHTED_STAGES):
-            raise Stop(f"策略 2 需要确认活动第 10、11、12 关，当前识别到 {tuple(reversed(targets))}。")
+    strategy, targets, points = event_targets(ui, args.strategy, args.event_stage)
+    weighted = isinstance(strategy, WeightedStrategy)
+    weights = dict(strategy.stage_weights) if weighted else dict.fromkeys(targets, 1)
 
     eligible = {}
     costs = {}
@@ -123,7 +129,7 @@ def event(ui, args):
             ap, _, price = stage_price(ui, "event_detail", stage)
             if price:
                 costs[stage] = price
-            eligible[stage] = EVENT_WEIGHTED_STAGES[stage] if weighted and not args.event_stage else 1
+            eligible[stage] = weights[stage]
         elif weighted or args.event_stage:
             raise Stop(f"活动第 {stage:02d} 关未确认三星，尚未提交活动扫荡。")
         else:
@@ -138,21 +144,21 @@ def event(ui, args):
         LOG.info(
             "活动扫荡计划 %s，各最多 %d 次。",
             " → ".join(f"{stage:02d}" for stage in eligible) or "无可扫荡关卡",
-            EVENT_SWEEPS_PER_STAGE,
+            strategy.per_stage,
         )
 
     if weighted and costs and len(costs) != len(eligible):
         raise Stop("部分活动关卡无法核对单价，保留体力。")
-    plan = allocate(ap, costs, eligible, weighted=weighted, cap=args.event_cap, reserve=args.reserve_ap)
+    plan = allocate(ap, costs, strategy, cap=args.event_cap, reserve=args.reserve_ap)
     policy = {
-        "strategy": "weighted" if weighted else "fixed",
+        "strategy": strategy.kind,
         "stages": eligible,
         "costs": costs,
         "cap": args.event_cap,
         "reserve": args.reserve_ap,
     }
-    if not weighted:
-        policy["fixed"] = EVENT_SWEEPS_PER_STAGE
+    if isinstance(strategy, FixedStrategy):
+        policy["fixed"] = strategy.per_stage
     plan = ui.journal.start(ap, plan, policy)
     LOG.info("活动剩余扫荡计划 %s，当前体力 %d。", plan, ap)
     total = 0

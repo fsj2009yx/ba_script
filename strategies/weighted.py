@@ -1,8 +1,3 @@
-from core.config import WEIGHTS
-
-EVENT_WEIGHTED_STAGES = WEIGHTS
-
-
 def weighted_sweep_share(available, weights):
     """按最大余数分配整数次数，同余数时优先靠后的活动关卡。"""
     weight_sum = sum(weights)

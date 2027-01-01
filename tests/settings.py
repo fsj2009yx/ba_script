@@ -1,6 +1,6 @@
 """离线测试使用固定参数，不受本机 config.toml 的修改影响。"""
 
-from core.config import Recovery
+from core.config import FixedStrategy, Recovery, WeightedStrategy
 
 RECOVERY = Recovery(
     ocr_retries=2,
@@ -12,3 +12,5 @@ RECOVERY = Recovery(
     focus_timeout=60,
     continue_on_failure=True,
 )
+FIXED = FixedStrategy("日常定量", 4)
+WEIGHTED = WeightedStrategy("活动优先", ((10, 1), (11, 1), (12, 2)))
