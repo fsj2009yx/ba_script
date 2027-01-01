@@ -32,7 +32,9 @@ uv sync --locked --python 3.12
 Start-Sleep -Seconds 5; .\.venv\Scripts\python.exe .\ba_daily.py --dry-run
 ```
 
-看到“大厅识别成功”和正确的体力数值后再继续。`--dry-run` 不发送输入，只检查大厅和体力识别，无法验证后续每个页面。若找不到窗口或匹配到多个窗口，可追加 `--window "唯一标题片段"`。
+看到“大厅识别成功”和正确的体力数值后再继续。`--dry-run` 不发送输入，只检查大厅和体力识别，无法验证后续每个页面。
+
+如果你的游戏窗口标题不同，在 [config.toml](config.toml) 的 `[defaults]` 下把 `window_names` 改成自己的完整标题，例如 `window_names = ["我的游戏窗口"]`。只想临时指定窗口时，追加 `--window "唯一标题片段"` 即可。匹配规则见[游戏窗口配置](docs/nextplan.md#游戏窗口)。
 
 ### 3. 运行任务
 
