@@ -1,8 +1,15 @@
+import io
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+import ba_daily as ba
 from core.common import Stop
 from core.config import Defaults, FixedStrategy, WeightedStrategy, load
+from strategies.plan import allocate
+from tasks.event import event
 
 RECOVERY_TOML = """[recovery]
 ocr_retries = 2
@@ -98,3 +105,96 @@ class ConfigTests(unittest.TestCase):
                 self.read(FIXED, RECOVERY_TOML.replace(before, after))
         config = self.read("[defaults]\nreserve_ap=999\nevent_cap=0\n" + FIXED)
         self.assertEqual(config.defaults, Defaults(reserve_ap=999, event_cap=0))
+
+
+class ConfiguredRunTests(unittest.TestCase):
+    def setUp(self):
+        path = Path(self.enterContext(TemporaryDirectory())) / "config.toml"
+        self.path = path
+        self.load = self.enterContext(patch("ba_daily.load", side_effect=lambda: load(path)))
+        self.client = self.enterContext(patch("ba_daily.Client"))
+        self.ui = self.enterContext(patch("ba_daily.UI"))
+        self.steps = self.enterContext(patch("ba_daily.run_steps", return_value=0))
+        self.enterContext(patch("ba_daily.init_logging", return_value="test"))
+        self.enterContext(patch("ba_daily.KERNEL32", **{"GetLastError.return_value": 0}))
+        self.prompt = self.enterContext(patch("builtins.input", side_effect=AssertionError("不应询问")))
+
+    def write(self, body):
+        self.path.write_text(RECOVERY_TOML + body, encoding="utf8")
+
+    def run_event(self, *options):
+        self.assertEqual(ba.main(["--only", "event", *options]), 0)
+        return self.steps.call_args.args[1]
+
+    def test_help_prompt_and_cli_share_order(self):
+        first = FIXED.replace("= 2", "= 4") + WEIGHTED.replace("[1, 2, 1]", "[1, 1, 2]")
+        self.write(first + WEIGHTED + FIXED)
+        with redirect_stdout(io.StringIO()) as help_text, self.assertRaises(SystemExit) as result:
+            ba.main(["--help"])
+        self.assertEqual(result.exception.code, 0)
+        self.assertIn("--ap-strategy {1,2,3,4}", help_text.getvalue())
+        self.assertIn("3. 优先刷第 11 关 · 10/11/12 关按 1∶2∶1 分配", help_text.getvalue())
+        self.assertIn("4. 短跑", help_text.getvalue())
+        self.prompt.side_effect = ["5", " 3 "]
+        with redirect_stdout(io.StringIO()) as menu:
+            interactive = self.run_event()
+        self.assertIn("1 / 2 / 3 / 4", menu.getvalue())
+        self.assertEqual(interactive.ap_strategy, "3")
+        third = self.run_event("--ap-strategy", "3")
+        fourth = self.run_event("--ap-strategy", "4")
+        self.assertEqual(interactive.strategy, third.strategy)
+        costs = {12: 20, 11: 20, 10: 20}
+        self.assertEqual(allocate(240, costs, third.strategy), {12: 3, 11: 6, 10: 3})
+        self.assertEqual(allocate(240, costs, fourth.strategy), {12: 2, 11: 2, 10: 2})
+        self.write(first + FIXED + WEIGHTED)
+        self.assertEqual(self.run_event("--ap-strategy", "3").strategy, fourth.strategy)
+        self.assertEqual(self.run_event("--ap-strategy", "4").strategy, third.strategy)
+        self.assertEqual(self.prompt.call_count, 2)
+
+    def test_defaults_and_explicit_zero_reach_scheduler_and_task(self):
+        self.write("[defaults]\nreserve_ap=40\nevent_cap=8\nevent_stage=7\nbounty_area=4\narena_row=1\n" + WEIGHTED)
+        args = self.run_event("--ap-strategy", "1")
+        self.assertEqual(self.load.call_count, 1)
+        self.assertEqual((args.reserve_ap, args.event_cap, args.event_stage), (40, 8, 7))
+        self.assertEqual((args.bounty_area, args.arena_row), (4, 1))
+        self.client.assert_called_once_with(None, focus_timeout=60)
+        self.assertIs(self.ui.call_args.args[1], args.recovery)
+        with patch("ba_daily.describe_steps") as describe:
+            overridden = self.run_event("--event-cap", "0", "--reserve-ap", "0", "--event-stage", "0")
+        self.assertEqual(describe.call_args.kwargs["event_cap"], 0)
+        self.assertEqual((overridden.reserve_ap, overridden.event_cap, overridden.event_stage), (0, 0, 0))
+        event(self.ui.return_value, overridden)
+        self.ui.return_value.route.assert_not_called()
+
+    def test_no_prompt_for_non_event_or_read_only(self):
+        self.write(WEIGHTED + FIXED)
+        self.assertEqual(ba.main(["--only", "defense"]), 0)
+        self.assertEqual(self.steps.call_args.args[1].ap_strategy, "1")
+        self.ui.return_value.wait.return_value = ("home", object())
+        self.ui.return_value.ratio.return_value = (210, 240)
+        self.assertEqual(ba.main(["--dry-run", "--ap-strategy", "2"]), 0)
+        self.client.assert_called_with(None, focus_timeout=0)
+        self.client.return_value.focus.assert_called_with(allow_switch=False)
+        self.steps.assert_called_once()
+
+    def test_invalid_file_or_options_stop_before_client(self):
+        for body, options, expected in (
+            (FIXED + WEIGHTED + FIXED.replace("= 2", "= true"), [], "第 3 项 per_stage"),
+            ("[[strategies]", [], "line"),
+            (FIXED, ["--ap-strategy", "2"], "--ap-strategy"),
+            (FIXED, ["--event-cap", "100"], "--event-cap"),
+        ):
+            self.write(body)
+            with self.subTest(options=options), redirect_stderr(io.StringIO()) as err:
+                with self.assertRaises(SystemExit) as result:
+                    ba.main(options)
+                self.assertEqual(result.exception.code, 2)
+                self.assertIn(expected, err.getvalue())
+        self.client.assert_not_called()
+        self.ui.assert_not_called()
+
+    def test_eof_lists_only_configured_options(self):
+        self.write(WEIGHTED + FIXED + FIXED)
+        self.prompt.side_effect = EOFError
+        with redirect_stdout(io.StringIO()), self.assertRaisesRegex(Stop, "1 / 2 / 3"):
+            ba.select_ap_strategy(ba.parse_args([]), ba.STEPS)
