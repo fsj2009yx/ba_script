@@ -13,3 +13,5 @@ route-candidates.json
 .idea
 __pycache__/
 *.py[cod]
+
+config.toml
