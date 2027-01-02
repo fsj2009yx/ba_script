@@ -10,7 +10,7 @@ from core.capture import Frame
 from core.common import ScreenTimeout, Stop
 from core.fallback import Routes
 from core.navigator import UI
-from services.stages import detail_number, read_event_rows
+from services.stages import detail_number, read_event_rows, wait_stage
 from tasks.event import event_detail_stars, open_event_stage
 from tests.settings import RECOVERY
 from tools.extract_routes import completed_runs
@@ -60,6 +60,45 @@ class NavigationTests(unittest.TestCase):
             self.assertEqual(event_detail_stars(f), 3)
             f.pixels[385:414, 153:178] = 0
             self.assertEqual(event_detail_stars(f), 2)
+
+    def test_bounty_detail_requires_both_titles_and_ignores_terrain(self):
+        # 任务信息和关号也可能出现在活动里，单有变暗的悬赏标题也不能认作详情。
+        for names in (
+            ("bounty_detail", "bounty_ten", "sweep_start", "event_detail"),
+            ("bounty_dimmed", "bounty_ten"),
+            ("bounty", "bounty_detail"),
+        ):
+            with self.subTest(names=names):
+                self.assertFalse(self.ui.has(self.frame(*names), "bounty_detail"))
+
+        self.assertTrue(self.ui.has(self.frame("defense_detail"), "defense_detail"))
+        for terrain in ((), ("defense_detail",)):
+            with self.subTest(terrain=terrain):
+                frame = self.frame("bounty_dimmed", "bounty_detail", "bounty_ten", *terrain)
+                self.assertTrue(self.ui.has(frame, "bounty_detail"))
+                self.assertFalse(self.ui.has(frame, "defense_detail"))
+                self.assertFalse(self.ui.has(frame, "bounty"))
+                with patch.object(self.ui, "client") as client:
+                    client.frame.return_value = frame
+                    client.active_time.side_effect = [0, 1, 6]
+                    wait_stage(self.ui, "bounty_detail", 10)
+
+    def test_stage_timeout_reports_missing_page_unreadable_or_wrong_number(self):
+        for frame, number, reason in (
+            (self.frame("bounty_ten"), 9, "未识别到详情页 bounty_detail"),
+            (self.frame("bounty_dimmed", "bounty_detail"), Stop(), "无法确认关卡编号"),
+            (self.frame("bounty_dimmed", "bounty_detail", "bounty_ten"), 10, "第 10 关"),
+        ):
+            with (
+                self.subTest(reason=reason),
+                patch.object(self.ui, "client") as client,
+                patch.object(self.ui, "number", side_effect=[number]),
+                patch("services.stages.time.sleep"),
+                self.assertRaisesRegex(ScreenTimeout, reason),
+            ):
+                client.frame.return_value = frame
+                client.active_time.side_effect = [0, 1, 6]
+                wait_stage(self.ui, "bounty_detail", 9)
 
     def test_event_navigation_does_not_depend_on_strategy_weights(self):
         frame = self.frame("event_quests", "row_12")

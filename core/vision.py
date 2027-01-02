@@ -56,6 +56,12 @@ class Vision(Reader):
             return self.has(frame, "campaign") and self.read(frame, EVENT_COUNTDOWN_BOX).startswith(
                 "距离结束还剩"
             )
+        # 地形图标随悬赏区域变化。「任务信息」弹窗还须配合变暗的「悬赏通缉」标题确认。
+        if name == "bounty_detail" and not self.has(frame, "bounty_dimmed"):
+            return False
+        # 讲堂和据点防御共用室内地形图标，恢复时不能把讲堂认成据点防御。
+        if name == "defense_detail" and self.has(frame, "bounty_dimmed"):
+            return False
         anchor = self.anchors[name]
         height, width = anchor.image.shape[:2]
         x, y = anchor.x, anchor.y

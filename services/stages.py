@@ -114,15 +114,17 @@ def detail_number(ui, frame):
 
 def wait_stage(ui, detail, target):
     deadline = ui.client.active_time() + 5
-    actual = "未读到"
+    reason = f"未识别到详情页 {detail}。"
     while ui.client.active_time() < deadline:
         frame = ui.client.frame()
         if ui.has(frame, detail):
             try:
                 actual = detail_number(ui, frame)
-            except Stop:
-                pass
-            if actual == target:
-                return
+            except Stop as exc:
+                reason = str(exc)
+            else:
+                if actual == target:
+                    return
+                reason = f"最后读到第 {actual:02d} 关。"
         time.sleep(0.18)
-    raise ScreenTimeout(f"关卡未切换到第 {target:02d} 关，最后读到 {actual}。")
+    raise ScreenTimeout(f"未能确认第 {target:02d} 关，{reason}")
