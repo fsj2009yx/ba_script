@@ -38,7 +38,10 @@ def bounded_int(name):
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(
-        description="蔚蓝档案 Windows 客户端日常。命令行选项优先于 config.toml。",
+        description=(
+            "蔚蓝档案 Windows 客户端日常。命令行选项优先于 config.toml。\n"
+            "缺少 config.toml 时，脚本会从 config.toml.example 自动生成。"
+        ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     try:

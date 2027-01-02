@@ -1,8 +1,10 @@
 # 游戏窗口、活动扫荡、悬赏通缉和日程配置
 
-[返回使用说明](../README.md) · [查看完整配置](../config.toml)
+[返回使用说明](../README.md) · [查看配置模板](../config.toml.example)
 
-脚本每次启动时读取项目根目录的 `config.toml`。命令行显式传入的参数优先于文件。修改后可运行 `.\.venv\Scripts\python.exe .\ba_daily.py --help` 核对默认值和菜单，无需启动游戏。配置或参数有误时，程序在接触游戏窗口前退出，退出码为 `2`。
+脚本每次启动时读取项目根目录的 `config.toml`。文件不存在时，脚本会复制 `config.toml.example` 生成一份。个人设置请写入 `config.toml`，Git 会忽略它。更新模板不会改动已有配置。要恢复模板中的默认设置，可以先将 `config.toml` 移到仓库外备份，再运行 `--help` 重新生成。
+
+命令行显式传入的参数优先于文件。修改后可运行 `.\.venv\Scripts\python.exe .\ba_daily.py --help` 核对默认值和菜单，无需启动游戏。配置或参数有误时，程序在接触游戏窗口前退出，退出码为 `2`。
 
 ## 游戏窗口
 

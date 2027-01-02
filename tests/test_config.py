@@ -43,6 +43,48 @@ weights = [3, 1, 5]
 """
 
 
+class ConfigInitializationTests(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(patch("core.config.ROOT", root))
+        self.path = root / "config.toml"
+        self.example = root / "config.toml.example"
+
+    def test_first_help_copies_template_and_preserves_later_edits(self):
+        template = ("# 模板注释\r\n" + RECOVERY_TOML + FIXED).encode("utf8")
+        self.example.write_bytes(template)
+        with redirect_stdout(io.StringIO()) as output, self.assertRaises(SystemExit) as result:
+            ba.parse_args(["--help"])
+        self.assertEqual(result.exception.code, 0)
+        self.assertIn("短跑", output.getvalue())
+        self.assertEqual(self.path.read_bytes(), template)
+
+        personal = (RECOVERY_TOML + WEIGHTED).encode("utf8")
+        self.path.write_bytes(personal)
+        self.assertIsInstance(load().strategies[0], WeightedStrategy)
+        self.assertEqual(self.path.read_bytes(), personal)
+
+    def test_invalid_local_config_is_not_replaced(self):
+        self.example.write_text(RECOVERY_TOML + FIXED, encoding="utf8")
+        self.path.write_bytes(b"[broken")
+        with self.assertRaisesRegex(Stop, "config.toml"):
+            load()
+        self.assertEqual(self.path.read_bytes(), b"[broken")
+
+    def test_missing_template_does_not_leave_an_empty_config(self):
+        with self.assertRaisesRegex(Stop, "config.toml.example"):
+            load()
+        self.assertFalse(self.path.exists())
+
+    def test_missing_explicit_path_is_not_initialized(self):
+        self.example.write_text(RECOVERY_TOML + FIXED, encoding="utf8")
+        custom = self.path.with_name("custom.toml")
+        with self.assertRaisesRegex(Stop, "custom.toml"):
+            load(custom)
+        self.assertFalse(custom.exists())
+        self.assertFalse(self.path.exists())
+
+
 class ConfigTests(unittest.TestCase):
     def setUp(self):
         self.path = Path(self.enterContext(TemporaryDirectory())) / "config.toml"

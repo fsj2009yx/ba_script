@@ -158,8 +158,23 @@ def _legacy_rows(table):
     ]
 
 
-def load(path=ROOT / "config.toml") -> AppConfig:
+def _ensure_local_config(path: Path):
+    if path.exists():
+        return
+    data = (ROOT / "config.toml.example").read_bytes()
     try:
+        with path.open("xb") as f:
+            f.write(data)
+    except FileExistsError:
+        # 另一个进程已创建配置，继续读取它写入的文件。
+        pass
+
+
+def load(path=None) -> AppConfig:
+    try:
+        if path is None:
+            path = ROOT / "config.toml"
+            _ensure_local_config(path)
         with Path(path).open("rb") as f:
             config = tomllib.load(f)
         _check_table(config, "配置", {"recovery"}, {"defaults", "strategy", "strategies"})

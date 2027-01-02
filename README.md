@@ -22,7 +22,9 @@ uv sync --locked --python 3.12
 .\.venv\Scripts\python.exe .\ba_daily.py --help
 ```
 
-`--help` 无需启动游戏。它会读取 [config.toml](config.toml)，列出当前参数、默认值和策略编号。若安装时访问清华镜像超时，可[改用 PyPI 安装锁定版本](.github/CONTRIBUTING.md#改用-pypi-安装)。
+`--help` 无需启动游戏。首次运行时，脚本会在项目根目录从 [config.toml.example](config.toml.example) 生成 `config.toml`，然后列出当前参数、默认值和策略编号。**个人设置请改 `config.toml`**。
+
+若安装时访问清华镜像超时，可[改用 PyPI 安装锁定版本](.github/CONTRIBUTING.md#改用-pypi-安装)。
 
 ### 2. 只读检查大厅
 
@@ -34,7 +36,7 @@ Start-Sleep -Seconds 5; .\.venv\Scripts\python.exe .\ba_daily.py --dry-run
 
 看到“大厅识别成功”和正确的体力数值后再继续。`--dry-run` 不发送输入，只检查大厅和体力识别，无法验证后续每个页面。
 
-如果你的游戏窗口标题不同，在 [config.toml](config.toml) 的 `[defaults]` 下把 `window_names` 改成自己的完整标题，例如 `window_names = ["我的游戏窗口"]`。只想临时指定窗口时，追加 `--window "唯一标题片段"` 即可。匹配规则见[游戏窗口配置](docs/nextplan.md#游戏窗口)。
+如果你的游戏窗口标题不同，在 `config.toml` 的 `[defaults]` 下把 `window_names` 改成自己的完整标题，例如 `window_names = ["我的游戏窗口"]`。只想临时指定窗口时，追加 `--window "唯一标题片段"` 即可。匹配规则见[游戏窗口配置](docs/nextplan.md#游戏窗口)。
 
 ### 3. 运行任务
 

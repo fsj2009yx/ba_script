@@ -12,7 +12,7 @@ uv sync --locked --python 3.12
 .\.venv\Scripts\python.exe -m unittest discover -s tests -t . -p "test_*.py" -v
 ```
 
-`--help` 检查随仓库提交的 `config.toml`。单元测试使用固定参数、临时配置、模拟窗口和 [图像样本](../tests/fixtures/)，与个人配置分开。请把新增的离线用例放到 `tests/test_*.py`，需要真实窗口的工具单独命名并显式运行。
+`--help` 检查本地 `config.toml`。若文件不存在，脚本会先从 [config.toml.example](../config.toml.example) 生成它。修改公共默认值时请提交模板，个人配置留在本地。单元测试使用固定参数、临时配置、模拟窗口和 [图像样本](../tests/fixtures/)，与个人配置分开。请把新增的离线用例放到 `tests/test_*.py`，需要真实窗口的工具单独命名并显式运行。
 
 推送到 `main`、新建或更新 PR 时，GitHub Actions 会执行上述配置检查和离线测试。也可以在 Actions → CI 中手动触发。同一 PR 有新提交时会取消旧任务。
 
